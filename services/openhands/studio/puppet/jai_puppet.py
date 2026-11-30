@@ -256,8 +256,47 @@ def perform(audio: Path, script: str, base: str = "sit", seed: int = 7, model: O
     heard = whisper_words(audio, model)
     align(words, heard, duration)
     perf = build(words, cues, duration, base=base, seed=seed)
+    perf["jaw"] = jaw_track(audio)
     perf["made_with"] = {"rhubarb": rhubarb_version(), "whisper": model}
     return perf
+
+
+JAW_FPS = 50          # one jaw value every 20 ms
+JAW_RANGE_DB = 30.0   # from the voice's loud level down to this much quieter is the jaw's travel
+JAW_LEAD = 1          # frames: the jaw moves just before the sound, as a mouth does
+
+
+def jaw_track(audio: Path) -> Dict:
+    """How open the jaw is, 0 to 1, every 20 ms, from the voice's loudness (30 November, couch-03: Rhubarb's shapes
+    alone changed every 0.22 s on average, a third of them the same half-open B, so fast speech looked like flapping).
+    The puppet opens each Rhubarb shape by this, so every syllable opens and closes the mouth; closed shapes stay
+    closed. Fast attack, slower release, levels relative to the voice's own loud parts (its 95th percentile)."""
+    import array
+    import math
+    import wave
+
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "voice.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(audio), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                        str(wav)], check=True)
+        with wave.open(str(wav)) as w:
+            samples = array.array("h", w.readframes(w.getnframes()))
+    hop = 16000 // JAW_FPS
+    levels = []
+    for i in range(0, max(0, len(samples) - hop + 1), hop):
+        chunk = samples[i:i + hop]
+        rms = math.sqrt(sum(v * v for v in chunk) / len(chunk)) if chunk else 0.0
+        levels.append(20 * math.log10(max(rms, 1.0)))
+    if not levels:
+        return {"fps": JAW_FPS, "v": []}
+    loud = sorted(levels)[int(0.95 * (len(levels) - 1))]
+    raw = [min(1.0, max(0.0, (db - (loud - JAW_RANGE_DB)) / JAW_RANGE_DB)) for db in levels]
+    out, prev = [], 0.0
+    for v in raw:
+        prev = prev + (v - prev) * (0.7 if v > prev else 0.35)
+        out.append(round(prev, 3))
+    out = out[JAW_LEAD:] + [0.0] * JAW_LEAD
+    return {"fps": JAW_FPS, "v": out}
 
 
 KIT_DIR = Path(os.environ.get("JAI_PUPPET_KIT_DIR", Path(__file__).resolve().parent))
@@ -286,10 +325,97 @@ def font_file() -> Path:
     return _first([KIT_DIR / "fonts" / "SpaceGrotesk-latin.woff2",
                    Path("/opt/openmontage/remotion-composer/src/fonts/SpaceGrotesk-latin.woff2")], "Space Grotesk")
 
+
+# Caption fonts (30 November, Richard: better fonts). All SIL Open Font License 1.1, from Google Fonts' repository,
+# their licences beside them in fonts/. em: a capital's width with the caption outline, measured, so a line is fitted
+# to the frame; size: the caption size that suits the face (condensed faces are set larger).
+FONTS = {
+    "space-grotesk": {"family": "Space Grotesk", "weight": 700, "em": 0.6, "size": 84},
+    "anton": {"family": "Anton", "file": "Anton-Regular.ttf", "weight": 400, "em": 0.46, "size": 112},
+    "bebas-neue": {"family": "Bebas Neue", "file": "BebasNeue-Regular.ttf", "weight": 400, "em": 0.38, "size": 124},
+    "archivo-black": {"family": "Archivo Black", "file": "ArchivoBlack-Regular.ttf", "weight": 400, "em": 0.71, "size": 84},
+    "montserrat-black": {"family": "Montserrat", "file": "Montserrat-Variable.ttf", "weight": 900, "em": 0.68, "size": 86},
+}
+
+
+def caption_font(name: str) -> Dict:
+    """A bundled font by its short name, or any Google Fonts family by its name ("google:Bungee", "google:Rubik Mono
+    One"), which google_font downloads into the scene."""
+    if name.startswith("google:") and name[7:].strip():
+        return {"name": name, "family": name[7:].strip(), "google": True, "weight": 900, "em": 0.72, "size": 90}
+    if name not in FONTS:
+        raise PuppetError(f"unknown font {name}; known: " + ", ".join(FONTS) + ', or any Google Fonts family as '
+                          '"google:<Family Name>"')
+    return dict(FONTS[name], name=name)
+
+
+GOOGLE_CSS = "https://fonts.googleapis.com/css2"
+BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+
+def google_font(cap: Dict, folder: Path) -> str:
+    """Downloads a Google Fonts family's latin woff2 files into the scene's fonts folder once, at its heaviest weight
+    up to 900, and returns the @font-face rules that point at them, so the render never fetches anything (OpenMontage
+    bundles its fonts for that reason: network fetches failed renders). Google Fonts are open-licensed (SIL OFL or
+    Apache 2.0). Sets cap["weight"] and, from the font's own glyphs, cap["em"]."""
+    import urllib.parse
+    import urllib.request
+
+    family = cap["family"]
+    css, weight = "", 400
+    for w in (900, 800, 700, None):
+        query = urllib.parse.quote(family) + (f":wght@{w}" if w else "")
+        try:
+            req = urllib.request.Request(f"{GOOGLE_CSS}?family={query}&display=block", headers={"User-Agent": BROWSER})
+            css = urllib.request.urlopen(req, timeout=30).read().decode()
+            weight = w or 400
+            break
+        except Exception:  # noqa: BLE001 - that weight does not exist (400), the next lighter one is tried
+            continue
+    if not css:
+        raise PuppetError(f"Google Fonts has no family called {family!r} (or it could not be reached); check the name "
+                          "on fonts.google.com, or use a bundled font: " + ", ".join(FONTS))
+    blocks = re.findall(r"/\*\s*([\w-]+)\s*\*/\s*(@font-face\s*{[^}]*})", css) or [("latin", b) for b in
+                                                                              re.findall(r"@font-face\s*{[^}]*}", css)]
+    rules = []
+    slug = re.sub(r"[^a-z0-9]+", "-", family.lower()).strip("-")
+    for n, (subset, block) in enumerate(blocks):
+        if subset not in ("latin", "latin-ext"):
+            continue
+        url = re.search(r"url\((https://[^)]+)\)", block)
+        if not url:
+            continue
+        name = f"{slug}-{subset}-{n}.woff2"
+        raw = urllib.request.urlopen(urllib.request.Request(url.group(1), headers={"User-Agent": BROWSER}),
+                                     timeout=60).read()
+        (folder / name).write_bytes(raw)
+        rules.append(block.replace(url.group(1), f"assets/fonts/{name}").replace("font-display: swap",
+                                                                                   "font-display: block"))
+        if subset == "latin":
+            cap["em"] = font_em(folder / name, cap["em"])
+    if not rules:
+        raise PuppetError(f"Google Fonts gave no latin files for {family!r}")
+    cap["weight"] = weight
+    return "\n".join(rules)
+
+
+def font_em(path: Path, fallback: float) -> float:
+    """A capital's average width in em, with the caption outline, from the font file itself (Pillow); the fallback when
+    it cannot be read."""
+    try:
+        from PIL import ImageFont
+
+        sample = "EVERY SINGLE DAY, THIS IS TOUGH. YOU NEED TO MOVE, DIG DEEP AND GRIND"
+        width = ImageFont.truetype(str(path), 100).getlength(sample) / 100 / len(sample)
+        return round(width + 0.05, 3) if 0.2 < width < 1.2 else fallback
+    except Exception:  # noqa: BLE001
+        return fallback
+
 SCENE_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1080,height=1920"><title>__TITLE__</title>
 <style>
 @font-face{font-family:"Space Grotesk";src:url("assets/fonts/SpaceGrotesk-latin.woff2") format("woff2");font-weight:300 700;font-display:block}
+/*__FONTFACE__*/
 *{box-sizing:border-box}
 html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
 #root{width:1080px;height:1920px;position:relative;overflow:hidden;background:#000}
@@ -348,7 +474,8 @@ def with_images(kit_data: dict, folder: Path) -> dict:
 
 
 def scene(out: Path, kit: Path, background: Path, audio: Path, performance: Path, x: float, y: float, scale: float,
-          shots: Optional[Path] = None, title: str = "Cartoon puppet scene", flip: bool = False, voice: str = "") -> Path:
+          shots: Optional[Path] = None, title: str = "Cartoon puppet scene", flip: bool = False, voice: str = "",
+          font: str = "space-grotesk") -> Path:
     """Writes a HyperFrames project: the background, the character from its kit performing the voice, captions."""
     perf = json.loads(performance.read_text(encoding="utf-8"))
     kit_data = json.loads(kit.read_text(encoding="utf-8"))
@@ -360,21 +487,31 @@ def scene(out: Path, kit: Path, background: Path, audio: Path, performance: Path
     for name in ("cartoon-puppet.js", "puppet-captions.js"):
         shutil.copyfile(KIT_DIR / name, assets / name)
     shutil.copyfile(font_file(), assets / "fonts" / "SpaceGrotesk-latin.woff2")
+    cap = caption_font(font)
+    face = ""
+    if cap.get("google"):
+        face = google_font(cap, assets / "fonts")
+    elif cap.get("file"):
+        shutil.copyfile(KIT_DIR / "fonts" / cap["file"], assets / "fonts" / cap["file"])
+        face = ('@font-face{font-family:"%s";src:url("assets/fonts/%s") format("truetype");font-weight:100 900;'
+                'font-display:block}' % (cap["family"], cap["file"]))
     shutil.copyfile(gsap_file(), assets / "vendor" / "gsap.min.js")
     bg_name, audio_name = "background" + background.suffix.lower(), "voice" + audio.suffix.lower()
     shutil.copyfile(background, assets / bg_name)
     shutil.copyfile(audio, assets / audio_name)
-    data = {"kit": kit_data, "performance": perf, "place": {"x": x, "y": y, "scale": scale, "flip": flip}, "shots": shot_list}
+    data = {"kit": kit_data, "performance": perf, "place": {"x": x, "y": y, "scale": scale, "flip": flip}, "shots": shot_list,
+            "captionStyle": {"font": "'%s', sans-serif" % cap["family"], "weight": cap["weight"], "emWidth": cap["em"],
+                             "size": cap["size"]}}
     (assets / "scene-data.js").write_text("window.SCENE = " + json.dumps(data) + ";\n", encoding="utf-8")
     dur = f"{perf['duration']:.3f}"
     html = (SCENE_HTML.replace("__DUR__", dur).replace("__AUDIO__", audio_name).replace("__BG__", bg_name)
-            .replace("__TITLE__", title.replace("<", "").replace('"', "")))
+            .replace("__TITLE__", title.replace("<", "").replace('"', "")).replace("/*__FONTFACE__*/", face))
     (out / "index.html").write_text(html, encoding="utf-8")
     (out / "hyperframes.json").write_text(json.dumps({"$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
                                                       "paths": {"assets": "assets"}}, indent=1), encoding="utf-8")
     made_with = perf.get("made_with") or {}
     record = {"made": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-              "kit": kit_data.get("id") or kit.parent.name, "kit_file": str(kit), "voice": voice,
+              "kit": kit_data.get("id") or kit.parent.name, "kit_file": str(kit), "voice": voice, "font": cap["name"],
               "background": str(background), "audio": str(audio), "performance": str(performance),
               "tools": ["Cartoon Puppet (cartoon-puppet.js, puppet-captions.js)",
                         f"Rhubarb Lip Sync {made_with.get('rhubarb', 'unknown')}",
@@ -437,6 +574,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     sc.add_argument("--shots", default=None, help="JSON list of camera framings [{t, zoom, cx, cy, push}]")
     sc.add_argument("--title", default="Cartoon puppet scene")
     sc.add_argument("--voice", default="", help="the voice-library voice the line was spoken in (recorded)")
+    sc.add_argument("--font", default="space-grotesk",
+                    help="the captions' font: bundled anton or bebas-neue (tall, condensed), archivo-black or "
+                         "montserrat-black (wide, heavy), space-grotesk; or any Google Fonts family as "
+                         "google:<Family Name> (downloaded once into the scene)")
     sub.add_parser("tags")
     a = ap.parse_args(argv)
     try:
@@ -456,7 +597,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                   f"{len(perf['expressions'])} expressions, {len(perf['gestures'])} gestures")
         elif a.cmd == "scene":
             path = scene(Path(a.out), Path(a.kit), Path(a.background), Path(a.audio), Path(a.performance), a.x, a.y, a.scale,
-                         Path(a.shots) if a.shots else None, a.title, a.flip, a.voice)
+                         Path(a.shots) if a.shots else None, a.title, a.flip, a.voice, a.font)
             print(f"{path}: from {a.out}, a draft: npx hyperframes render --output <draft.mp4> --fps 30 --quality draft")
         elif a.cmd == "sheet":
             n = review_sheet(Path(a.video), Path(a.out), every=a.every)

@@ -93,6 +93,49 @@ def test_the_kits_are_there_and_the_character_is_the_one_richard_approved():
         assert f"{shape}: {{ o:" in js
 
 
+def test_the_jaw_opens_with_the_voice_and_closes_in_its_silences(tmp_path):
+    """30 November (couch-03): Rhubarb's shapes alone changed every 0.22 s, so the mouth flapped. The jaw track opens
+    with each sound: half a second of silence, a second of tone, half a second of silence."""
+    audio = tmp_path / "beat.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "aevalsrc=if(between(t\\,0.5\\,1.5)\\,0.5*sin(2*PI*220*t)\\,0):s=16000:d=2", str(audio)],
+                   check=True)
+    jaw = jp.jaw_track(audio)
+    v = jaw["v"]
+    assert jaw["fps"] == 50 and 98 <= len(v) <= 100
+    assert max(v[:20]) < 0.05 and min(v[35:70]) > 0.9 and max(v[90:]) < 0.05
+
+
+def test_every_caption_font_is_there_with_its_licence():
+    for name, font in jp.FONTS.items():
+        if font.get("file"):
+            assert (STUDIO / "puppet" / "fonts" / font["file"]).is_file(), name
+            licence = STUDIO / "puppet" / "fonts" / (font["file"].split("-")[0] + "-OFL.txt")
+            assert "SIL Open Font License" in licence.read_text(), name
+    with pytest.raises(jp.PuppetError):
+        jp.caption_font("comic-sans")
+    assert jp.caption_font("google:Rubik Mono One")["family"] == "Rubik Mono One"
+
+
+def test_any_google_font_is_downloaded_into_the_scene_and_measured(tmp_path):
+    """30 November, Richard: JAI has OpenMontage and Remotion, so it should have many font styles. Any Google Fonts
+    family is downloaded once into the scene (the render fetches nothing), at its heaviest weight, its width measured
+    from its own glyphs. Needs the internet, as the sandbox has; skipped where Google Fonts cannot be reached."""
+    import urllib.request
+
+    try:
+        urllib.request.urlopen("https://fonts.googleapis.com/css2?family=Bungee", timeout=10)
+    except Exception:  # noqa: BLE001
+        pytest.skip("Google Fonts cannot be reached from here")
+    cap = jp.caption_font("google:Bungee")
+    css = jp.google_font(cap, tmp_path)
+    files = sorted(p.name for p in tmp_path.glob("*.woff2"))
+    assert any("latin" in f for f in files) and "assets/fonts/bungee-latin" in css and "fonts.gstatic" not in css
+    assert cap["weight"] == 400 and 0.5 < cap["em"] < 1.0   # Bungee has one weight; a wide face
+    with pytest.raises(jp.PuppetError, match="no family called"):
+        jp.google_font(jp.caption_font("google:Not A Real Font Family"), tmp_path)
+
+
 @image_only
 def test_rhubarb_is_the_pinned_release():
     out = subprocess.run(["rhubarb", "--version"], capture_output=True, text=True)
@@ -118,6 +161,8 @@ def test_a_voiced_line_becomes_a_scene_a_draft_and_a_review_sheet(tmp_path):
     assert len(data["mouth"]) > 10 and {c["value"] for c in data["mouth"]} - {"X", "A"}
     assert [e["expr"] for e in data["expressions"]] == ["sad", "hopeful"]
     assert data["made_with"]["rhubarb"] == "1.14.0" and data["made_with"]["whisper"] == "base.en"
+    jaw = data["jaw"]["v"]  # the jaw follows the voice every 20 ms (30 November, couch-03's lip sync)
+    assert data["jaw"]["fps"] == 50 and abs(len(jaw) - data["duration"] * 50) < 3 and max(jaw) > 0.8
     assert [w["text"] for w in data["words"]][:3] == ["Some", "days", "feel"]
     background = tmp_path / "room.png"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0xd9cbb4:s=1080x1920", "-frames:v", "1",
@@ -125,10 +170,10 @@ def test_a_voiced_line_becomes_a_scene_a_draft_and_a_review_sheet(tmp_path):
     scene = tmp_path / "scene"
     subprocess.run(["jai-puppet", "scene", "--out", str(scene), "--kit",
                     str(STUDIO / "kits" / "plexecute-character" / "kit.json"), "--background", str(background),
-                    "--audio", str(voice), "--performance", str(perf), "--voice", "kokoro-test"], check=True,
-                   capture_output=True)
+                    "--audio", str(voice), "--performance", str(perf), "--voice", "kokoro-test", "--font", "anton"],
+                   check=True, capture_output=True)
     for name in ("cartoon-puppet.js", "puppet-captions.js", "scene-data.js", "vendor/gsap.min.js",
-                 "fonts/SpaceGrotesk-latin.woff2", "background.png", "voice.wav"):
+                 "fonts/SpaceGrotesk-latin.woff2", "fonts/Anton-Regular.ttf", "background.png", "voice.wav"):
         assert (scene / "assets" / name).is_file(), name
     draft = tmp_path / "draft.mp4"
     subprocess.run(["npx", "hyperframes", "render", "--output", str(draft), "--fps", "30", "--quality", "draft",

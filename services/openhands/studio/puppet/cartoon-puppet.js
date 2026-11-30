@@ -286,11 +286,15 @@
       return { ex: ex, ey: ey, rx: rx, ry: ry };
     }
 
-    function drawMouth(f, cue, look, t) {
+    function drawMouth(f, cue, look, t, jaw) {
+      if (jaw === undefined) jaw = null;
       var m;
       if (cue && MOUTHS[cue]) {
         var s = MOUTHS[cue];
         m = { o: s.o, w: s.w, round: s.round, teeth: s.teeth, tongue: s.tongue };
+        // The jaw (performance "jaw", from the voice's loudness every 20 ms) opens the shape with each syllable;
+        // A (lips together) and X (rest) stay as they are.
+        if (jaw !== null && cue !== "A" && cue !== "X") m.o = clamp(s.o * (0.4 + 1.2 * jaw) + 0.26 * jaw, 0, 1);
       } else m = { o: f.open, w: f.round > 0.5 ? 0.3 : 0.55 + 0.2 * Math.max(0, f.smile), round: f.round, teeth: f.teeth, tongue: f.open > 0.3 ? 0.6 : 0 };
       var cx = look.x * 30, cy = 70 * R / 125;
       var hw = (22 + 72 * m.w) * R / 125;
@@ -400,7 +404,7 @@
         headG.setAttribute("transform", "translate(" + r1(s.headDx) + "," + r1(hy + s.headDy) + ") rotate(" + r1(s.headRot) + ")");
         var blink = s.blink;
         var eL = drawEye(eyeL, f, look, blink, s.t), eR = drawEye(eyeR, f, look, blink, s.t);
-        drawMouth(f, s.mouth, look, s.t);
+        drawMouth(f, s.mouth, look, s.t, s.jaw);
         drop(sweat, R * 0.78 + look.x * 10, -R * 0.42, 1.25, f.sweat);
         var fall = (s.t * 0.9) % 1;
         drop(tearL, eL.ex - 4, eL.ey + eL.ry + 8 + fall * 38, 0.75, f.tear * (1 - fall * 0.6));
@@ -445,9 +449,10 @@
     var lo = (perf.looks && perf.looks.length ? perf.looks : [{ t: 0, x: 0, y: 0 }]).map(function (l) { return { t: l.t, v: { x: l.x || 0, y: l.y || 0 } }; });
     var ba = bases.map(function (b) { return { t: b.t, v: BASES[b.base] || BASES.sit }; });
     var mouth = (perf.mouth || []).slice().sort(function (a, b) { return a.start - b.start; });
+    var jaw = perf.jaw && perf.jaw.v && perf.jaw.v.length ? perf.jaw : null;
     var blinks = [], r = rng(perf.seed || 7), bt = 0.9 + r() * 1.2;
     while (bt < dur) { blinks.push(bt); bt += 2.2 + r() * 2.6; }
-    return { dur: dur, ex: ex, ge: ge, lo: lo, ba: ba, mouth: mouth, blinks: blinks };
+    return { dur: dur, ex: ex, ge: ge, lo: lo, ba: ba, mouth: mouth, jaw: jaw, blinks: blinks };
   }
 
   function cueAt(mouth, t) {
@@ -472,10 +477,15 @@
     for (var j = 0; j < c.blinks.length; j++) { var dt = t - c.blinks[j]; if (dt >= 0 && dt < 0.17) blink = 1 - Math.abs(dt - 0.085) / 0.085; }
     var mouth = cueAt(c.mouth, t);
     var talk = talkAt(c.mouth, t);
+    var jaw = null;
+    if (c.jaw) {  // between the 20 ms values, linearly, so it is smooth at 60 fps
+      var jp = t * c.jaw.fps, ji = Math.floor(jp), jv = c.jaw.v;
+      jaw = ji >= jv.length - 1 ? (jv[jv.length - 1] || 0) : ji < 0 ? 0 : lerp(jv[ji], jv[ji + 1], jp - ji);
+    }
     var breath = Math.sin(t * 2 * Math.PI / 3.4);
     var headRot = Math.sin(t * 0.83) * 1.6 + talk * Math.sin(t * 5.1) * 2.4 + (f.bIn > 0.7 && f.smile < -0.4 ? 3 : 0);
     return {
-      t: t, face: f, hands: hands, pose: pose, fist: !!FIST[pose], look: look, base: base, blink: clamp(blink, 0, 1), mouth: mouth, talk: talk,
+      t: t, face: f, hands: hands, pose: pose, fist: !!FIST[pose], look: look, base: base, blink: clamp(blink, 0, 1), mouth: mouth, talk: talk, jaw: jaw,
       breath: breath, lean: Math.sin(t * 0.61) * 0.8 + talk * 0.6, headRot: headRot,
       headDx: talk * Math.sin(t * 3.7) * 2, headDy: -breath * 2 + talk * Math.abs(Math.sin(t * 7.4)) * 3
     };

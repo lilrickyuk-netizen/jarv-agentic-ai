@@ -24,9 +24,14 @@ audition of the library): every line he says is made with make_voiceover in that
 - His outlines, hair, arms and legs are near-black, so the part of the background behind him (wall, couch) must be
   mid-grey or lighter, never near-black: on a black wall his hair and legs disappear (couch-01, 30 November). Dark
   corners and black-and-lime styling elsewhere in the room are fine.
+- He sits in the middle of the couch, on its centre seat (Richard, 30 November: couch-03 had him at the end). Ask
+  generate_image for a couch centred in the picture with its middle seat empty, nothing draped over it, and give
+  `jai-puppet scene --x` the middle of that seat.
 - Place him so his hips sit on the seat (`jai-puppet scene --x --y --scale`); look at the review sheet and move him
   until he sits on it, not floating or sunk into it.
-- Captions: bold, white with a black outline, keywords in lime, inside y 288 to 1446 (the bottom 24.7% stays clear).
+- Captions: bold, white with a black outline, keywords in lime, inside y 288 to 1446 (the bottom 24.7% stays clear),
+  in the font the video suits: `jai-puppet scene --font` anton or bebas-neue (tall, condensed), archivo-black or
+  montserrat-black (wide, heavy), or space-grotesk.
 - No music unless the brief asks; the voice, and sound effects where they help.
 
 ## Expressions, gestures, looks

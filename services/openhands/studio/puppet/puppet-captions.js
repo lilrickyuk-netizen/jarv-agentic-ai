@@ -14,15 +14,15 @@
     o = o || {};
     var x = o.x || 540, y = o.y || 1400, size = o.size || 84, start = o.start || 0;
     var white = o.color || "#ffffff", key = o.key || "#aafb44", line = o.outline || "#000000";
-    var font = o.font || "'Space Grotesk', sans-serif";
+    var font = o.font || "'Space Grotesk', sans-serif", weight = o.weight || 700, em = o.emWidth || 0.6;
     var maxW = o.maxWidth || 960;  // inside the 1080 frame with a margin each side
     (groups || []).forEach(function (g) {
       // A line never runs off the frame (30 November: "COUCH FEELS IMPOSSIBLE." at 84 px was wider than the frame):
       // its width is estimated from its letters (bold capitals measure about 0.55 em each in Space Grotesk, 0.6 allows for the outline), so it is the
       // same before and after the font loads, and a line too wide is set smaller.
       var chars = g.words.map(function (w) { return w.text; }).join(" ").length;
-      var fit = Math.min(size, Math.floor(maxW / Math.max(1, chars * 0.6)));
-      var t = el("text", { x: x, y: y, "text-anchor": "middle", "font-family": font, "font-weight": 700, "font-size": fit,
+      var fit = Math.min(size, Math.floor(maxW / Math.max(1, chars * em)));
+      var t = el("text", { x: x, y: y, "text-anchor": "middle", "font-family": font, "font-weight": weight, "font-size": fit,
         "paint-order": "stroke", stroke: line, "stroke-width": Math.round(fit * 0.16), "stroke-linejoin": "round", opacity: 0 }, layer);
       var spans = g.words.map(function (w, i) {
         var s = el("tspan", { fill: w.key ? key : white, opacity: 0 }, t);
