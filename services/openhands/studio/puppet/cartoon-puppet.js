@@ -102,7 +102,7 @@
 
   var DEFAULT_KIT = {
     name: "character", line: "#141414", skin: "#ffffff", shirt: "#aafb44", shirtLine: "#141414",
-    outfit: "tee", under: "#1b1b1b", sleeves: "short", trousers: null, shoes: "#ffffff", hair: "tuft", headR: 125, lineW: 9, limbW: 12
+    outfit: "tee", under: "#1b1b1b", sleeves: "short", trousers: null, shoes: "#ffffff", hair: "tuft", hat: null, headR: 125, lineW: 9, limbW: 12
   };
 
   function create(mount, kit, opts) {
@@ -164,10 +164,30 @@
     var headG = el("g", {}, torsoG);
     var faceG = el("g", {}, headG);
     var hairG = el("g", {}, headG);
+    var hatG = null;
     var skull = el("circle", { cx: 0, cy: 0, r: R, fill: K.skin, stroke: K.line, "stroke-width": LW + 1 }, faceG);
     var shade = el("path", { fill: "rgba(0,0,0,0.06)" }, faceG);
     shade.setAttribute("d", "M " + pt(-R * 0.86, R * 0.5) + " A " + R + " " + R + " 0 0 0 " + pt(R * 0.86, R * 0.5) + " A " + (R * 1.25) + " " + (R * 0.9) + " 0 0 1 " + pt(-R * 0.86, R * 0.5) + " Z");
-    if (K.hair === "tuft") {
+    if (K.hat === "beanie") {
+      // A beanie (30 November, Richard): pulled down to just above the brows, so the hair is under it. Drawn over the
+      // face, in the head's group, so it turns with the head; the ribbed cuff and a soft highlight keep a black hat
+      // readable against its own black outline.
+      var hat = K.hatColor || "#1a1a1a", rib = K.hatRib || "#4a4a4a";
+      hatG = el("g", {}, headG);
+      el("path", { fill: hat, stroke: K.line, "stroke-width": LW, "stroke-linejoin": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 0.97, -R * 0.86) + " C " + pt(-R * 1.0, -R * 1.62) + " " + pt(R * 1.0, -R * 1.62) + " " + pt(R * 0.97, -R * 0.86) + " Z");
+      el("path", { fill: "none", stroke: "rgba(255,255,255,0.14)", "stroke-width": 12, "stroke-linecap": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 0.62, -R * 1.2) + " Q " + pt(-R * 0.3, -R * 1.42) + " " + pt(R * 0.1, -R * 1.43));
+      el("path", { fill: hat, stroke: K.line, "stroke-width": LW, "stroke-linejoin": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 1.0, -R * 0.9) + " Q " + pt(0, -R * 1.02) + " " + pt(R * 1.0, -R * 0.9) + " L " + pt(R * 0.92, -R * 0.62)
+        + " Q " + pt(0, -R * 0.84) + " " + pt(-R * 0.92, -R * 0.62) + " Z");
+      for (var ri = -7; ri <= 7; ri++) {
+        var u = ri / 7.6, rx0 = u * R * 0.95;
+        var yt = -R * (0.97 - 0.07 * u * u), yb = -R * (0.82 - 0.17 * u * u);
+        el("path", { fill: "none", stroke: rib, "stroke-width": 4, "stroke-linecap": "round" }, hatG).setAttribute("d",
+          "M " + pt(rx0, yt + 6) + " L " + pt(rx0 * 0.97, yb - 6));
+      }
+    } else if (K.hair === "tuft") {
       [[-30, -0.97, -1], [-4, -1, 0], [24, -0.98, 1], [44, -0.92, 1.4]].forEach(function (h) {
         var x = h[0] * R / 125, y = h[1] * R, s = h[2];
         el("path", stroke(K.line, 7), hairG).setAttribute("d", "M " + pt(x, y + 6) + " C " + pt(x + s * 4, y - 26) + " " + pt(x + s * 14 + 6, y - 40) + " " + pt(x + s * 20 + 10, y - 30));

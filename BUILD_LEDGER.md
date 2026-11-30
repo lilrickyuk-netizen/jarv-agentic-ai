@@ -16195,3 +16195,15 @@ RESULT: Every tool call reaches the mission card's feed and the audit log, whate
 RESEARCH: SQLAlchemy 2.0 asyncio documentation, "Using AsyncSession with Concurrent Tasks": a single AsyncSession is not safe for use in multiple concurrent tasks; use a separate AsyncSession per task
 BLOCKERS: None
 NEXT TASK: Installer with the couch-01 fixes; the running card's token count still fills only when the engine's session ends
+
+TASK ID: CHARACTER-BEANIE
+TASK NAME: Richard, 30 November 19:35: "can we add a black beanie hat to the character"
+STATUS: COMPLETE (cartoon puppet 8 passed)
+FILES CREATED: None
+FILES MODIFIED: services/openhands/studio/puppet/cartoon-puppet.js (kit "hat": "beanie": a ribbed black beanie pulled down to just above the brows, drawn in the head's group so it turns with him, over the face so the hair is under it; hatColor and hatRib), services/openhands/studio/kits/plexecute-character/kit.json (hat beanie, hatColor #1a1a1a), KIT.md, sheet.png (rebuilt), BUILD_LEDGER.md
+COMMANDS RUN: the character drawn with the beanie in eight expressions and poses on mid-grey and light backgrounds, then the full kit sheet
+TESTS RUN: cartoon puppet
+RESULT: Richard's character wears a black beanie in every pose and expression; the brows stay visible below its cuff.
+RESEARCH: None
+BLOCKERS: None
+NEXT TASK: Richard's ElevenLabs line as the voice of the next couch video; the root cause of the shared-session errors (mission f576b4e9) from the worker log
