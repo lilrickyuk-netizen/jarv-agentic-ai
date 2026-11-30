@@ -277,34 +277,40 @@ class ToolRuntime:
         if output is not None:
             entry["output"] = no_nul(redact_secrets(output))
         self.calls.append(entry)
-        # Operations feed
-        try:
-            async with self.db.begin_nested():
-                self.db.add(LiveOperationsFeedItem(
-                    id=uuid4(), workspace_id=self.workspace_id, item_type="tool",
-                    severity="info" if success else "error",
-                    title=f"Tool: {tool}", message=safe_summary,
-                    related_task_id=self.task_id, requires_action=False,
-                    created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
-                ))
-                await self.db.flush()
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(f"tool feed write failed: {exc}")
-        # Audit
-        try:
-            async with self.db.begin_nested():
-                self.db.add(AuditLog(
-                    id=uuid4(), workspace_id=self.workspace_id, actor_type="tool",
-                    action=f"tool:{tool}", action_category="tool_execution",
-                    description=safe_summary, target_type="task",
-                    target_id=str(self.task_id) if self.task_id else None,
-                    after_state={"tool": tool, "inputs": safe_inputs, "operator": self.operator},
-                    success=success, authority_level=required,
-                    created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
-                ))
-                await self.db.flush()
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(f"tool audit write failed: {exc}")
+        # The feed line and the audit entry are written in a session of their own, opened and committed here
+        # (30 November, mission f576b4e9: written through the mission's session while the Claude engine's hooks and
+        # tool calls used it at the same time, every write failed with "concurrent operations are not permitted",
+        # "Session is already flushing" or "Session is in 'prepared' state", so the card showed no tool lines and the
+        # audit log missed the actions). SQLAlchemy: an AsyncSession is not safe for concurrent tasks; use a separate
+        # AsyncSession per task.
+        now = datetime.now(timezone.utc)
+        feed = LiveOperationsFeedItem(
+            id=uuid4(), workspace_id=self.workspace_id, item_type="tool",
+            severity="info" if success else "error",
+            title=f"Tool: {tool}", message=safe_summary,
+            related_task_id=self.task_id, requires_action=False, created_at=now, updated_at=now,
+        )
+        audit = AuditLog(
+            id=uuid4(), workspace_id=self.workspace_id, actor_type="tool",
+            action=f"tool:{tool}", action_category="tool_execution",
+            description=safe_summary, target_type="task",
+            target_id=str(self.task_id) if self.task_id else None,
+            after_state={"tool": tool, "inputs": safe_inputs, "operator": self.operator},
+            success=success, authority_level=required, created_at=now, updated_at=now,
+        )
+        for row, what in ((feed, "feed"), (audit, "audit")):
+            try:
+                async with self._own_session() as own:
+                    own.add(row)
+                    await own.commit()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"tool {what} write failed: {exc}")
+
+    def _own_session(self):
+        """A new session on the same database as the runtime's own, for one write by one task."""
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        return AsyncSession(bind=self.db.bind, expire_on_commit=False)
 
     def _authorized(self, tool: str) -> bool:
         return self.authority_level >= _TOOL_AUTHORITY.get(tool, 1)

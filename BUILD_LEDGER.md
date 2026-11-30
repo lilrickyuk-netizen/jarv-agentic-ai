@@ -16183,3 +16183,15 @@ RESULT: His sleeves stay whole in every pose (head_in_hands, fist_up, open_palms
 RESEARCH: None
 BLOCKERS: None
 NEXT TASK: Installer; Richard's next brief asks for a deep script
+
+TASK ID: TOOL-RECORD-OWN-SESSION
+TASK NAME: Richard, 30 November 18:41 (mission f576b4e9, Claude Agent SDK engine): every tool call logged "tool feed write failed" and "tool audit write failed" from tool_runtime._record ("This session is provisioning a new connection; concurrent operations are not permitted", "Session is already flushing", "Session is in 'prepared' state"); the card showed no tool lines and the audit log missed the actions
+STATUS: COMPLETE (backend 1479 passed, 1 skipped)
+FILES CREATED: apps/backend/tests/test_tool_record_sessions.py
+FILES MODIFIED: apps/backend/app/core/command/tool_runtime.py (_record writes the feed line and the audit entry each in a new AsyncSession on the runtime's own database, committed there, never through the mission's shared session; _own_session), BUILD_LEDGER.md
+COMMANDS RUN: the new test against the old _record (fails with "This session is provisioning a new connection; concurrent operations are not permitted", as on Richard's machine) and the new one (passes)
+TESTS RUN: 16 tool records at once while the mission's session is busy: 16 feed lines and 16 audit entries, every one; the whole backend suite
+RESULT: Every tool call reaches the mission card's feed and the audit log, whatever else uses the mission's session at that moment.
+RESEARCH: SQLAlchemy 2.0 asyncio documentation, "Using AsyncSession with Concurrent Tasks": a single AsyncSession is not safe for use in multiple concurrent tasks; use a separate AsyncSession per task
+BLOCKERS: None
+NEXT TASK: Installer with the couch-01 fixes; the running card's token count still fills only when the engine's session ends
