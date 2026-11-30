@@ -333,11 +333,26 @@ window.__timelines = window.__timelines || {};
 """
 
 
+def with_images(kit_data: dict, folder: Path) -> dict:
+    """The kit with its image files (a hat's logo: "hatLogo": "logo.png", beside kit.json) put inline, so the scene
+    carries them with it."""
+    import base64
+
+    out = dict(kit_data)
+    for key in ("hatLogo",):
+        value = out.get(key)
+        if value and not str(value).startswith("data:"):
+            raw = (folder / str(value)).read_bytes()
+            out[key] = "data:image/png;base64," + base64.b64encode(raw).decode()
+    return out
+
+
 def scene(out: Path, kit: Path, background: Path, audio: Path, performance: Path, x: float, y: float, scale: float,
           shots: Optional[Path] = None, title: str = "Cartoon puppet scene", flip: bool = False, voice: str = "") -> Path:
     """Writes a HyperFrames project: the background, the character from its kit performing the voice, captions."""
     perf = json.loads(performance.read_text(encoding="utf-8"))
     kit_data = json.loads(kit.read_text(encoding="utf-8"))
+    kit_data = with_images(kit_data, kit.parent)
     shot_list = json.loads(shots.read_text(encoding="utf-8")) if shots else [{"t": 0, "zoom": 1, "cx": 540, "cy": 960}]
     assets = out / "assets"
     (assets / "vendor").mkdir(parents=True, exist_ok=True)

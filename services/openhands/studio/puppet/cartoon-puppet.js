@@ -187,6 +187,29 @@
         el("path", { fill: "none", stroke: rib, "stroke-width": 4, "stroke-linecap": "round" }, hatG).setAttribute("d",
           "M " + pt(rx0, yt + 6) + " L " + pt(rx0 * 0.97, yb - 6));
       }
+    } else if (K.hat === "cap") {
+      // A baseball cap seen from the front (30 November, Richard: a black cap with the Plexecute logo on the front):
+      // the crown over the top of the head, its peak curving towards the camera just above the brows, the logo
+      // (kit "hatLogo", an image) on the front panel. In the head's group so it turns with him; the hair is under it.
+      var cap = K.hatColor || "#1a1a1a", peak = K.hatPeak || "#2b2b2b";
+      hatG = el("g", {}, headG);
+      el("path", { fill: cap, stroke: K.line, "stroke-width": LW, "stroke-linejoin": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 0.97, -R * 0.78) + " C " + pt(-R * 1.06, -R * 2.05) + " " + pt(R * 1.06, -R * 2.05) + " " + pt(R * 0.97, -R * 0.78) + " Z");
+      el("path", { fill: "none", stroke: "rgba(255,255,255,0.12)", "stroke-width": 11, "stroke-linecap": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 0.78, -R * 1.2) + " Q " + pt(-R * 0.6, -R * 1.5) + " " + pt(-R * 0.3, -R * 1.6));
+      el("path", { fill: "none", stroke: "#3a3a3a", "stroke-width": 4, "stroke-linecap": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 0.52, -R * 0.92) + " Q " + pt(-R * 0.48, -R * 1.42) + " " + pt(-R * 0.06, -R * 1.62)
+        + " M " + pt(R * 0.52, -R * 0.92) + " Q " + pt(R * 0.48, -R * 1.42) + " " + pt(R * 0.06, -R * 1.62));
+            if (K.hatLogo) {
+        var lh = R * 0.56, lw = lh * 0.88;
+        el("image", { href: K.hatLogo, x: r1(-lw / 2), y: r1(-R * 1.56), width: r1(lw), height: r1(lh),
+                      preserveAspectRatio: "xMidYMid meet" }, hatG);
+      }
+      el("path", { fill: peak, stroke: K.line, "stroke-width": LW, "stroke-linejoin": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 1.08, -R * 0.8) + " Q " + pt(0, -R * 0.96) + " " + pt(R * 1.08, -R * 0.8)
+        + " Q " + pt(0, -R * 0.44) + " " + pt(-R * 1.08, -R * 0.8) + " Z");
+      el("path", { fill: "none", stroke: "rgba(255,255,255,0.12)", "stroke-width": 6, "stroke-linecap": "round" }, hatG).setAttribute("d",
+        "M " + pt(-R * 0.6, -R * 0.8) + " Q " + pt(0, -R * 0.84) + " " + pt(R * 0.6, -R * 0.8));
     } else if (K.hair === "tuft") {
       [[-30, -0.97, -1], [-4, -1, 0], [24, -0.98, 1], [44, -0.92, 1.4]].forEach(function (h) {
         var x = h[0] * R / 125, y = h[1] * R, s = h[2];

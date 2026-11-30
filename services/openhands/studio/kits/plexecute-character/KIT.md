@@ -1,8 +1,8 @@
 # Kit: Richard's character (plexecute-character)
 
 Richard's own cartoon character, approved by him on 30 November 2026: a big round white head with thick black
-outlines, large expressive eyes with lids, a black ribbed beanie pulled down to his brows (added by Richard on 30
-November), a lime (#AAFB44) hoodie open over a black t-shirt, black stick arms and legs, white mitt hands and white sneakers. `sheet.png` shows his poses, expressions and lip-sync mouths.
+outlines, large expressive eyes with lids, a black cap with the Plexecute logo on the front (`plexecute-logo.png`, added by
+Richard on 30 November), a lime (#AAFB44) hoodie open over a black t-shirt, black stick arms and legs, white mitt hands and white sneakers. `sheet.png` shows his poses, expressions and lip-sync mouths.
 He is drawn by `/opt/jai-studio/puppet/cartoon-puppet.js` from `kit.json`, so he looks identical in every video.
 Never redraw him, restyle him, generate him with an image model or change his colours or clothes: a change to the
 character is Richard's decision, made in this kit.

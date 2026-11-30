@@ -8,7 +8,7 @@
   "couch character",
   "hoodie character"
  ],
- "approved": "2026-11-30 by Richard: green hoodie over a black t-shirt; black beanie added 30 November",
+ "approved": "2026-11-30 by Richard: green hoodie over a black t-shirt; black cap with the Plexecute logo added 30 November",
  "voice": "man-lively-1089",
  "line": "#141414",
  "skin": "#ffffff",
@@ -20,9 +20,10 @@
  "trousers": null,
  "shoes": "#ffffff",
  "hair": "tuft",
- "hat": "beanie",
+ "hat": "cap",
  "hatColor": "#1a1a1a",
  "headR": 125,
  "lineW": 9,
- "limbW": 12
+ "limbW": 12,
+ "hatLogo": "plexecute-logo.png"
 }

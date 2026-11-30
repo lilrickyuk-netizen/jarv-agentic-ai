@@ -16207,3 +16207,15 @@ RESULT: Richard's character wears a black beanie in every pose and expression; t
 RESEARCH: None
 BLOCKERS: None
 NEXT TASK: Richard's ElevenLabs line as the voice of the next couch video; the root cause of the shared-session errors (mission f576b4e9) from the worker log
+
+TASK ID: CHARACTER-PLEXECUTE-CAP
+TASK NAME: Richard, 30 November 19:38: "Try a black cap instead and put the Plexecute logo on the front of it" (his logo sent as a screenshot)
+STATUS: COMPLETE (cartoon puppet 8 passed; studio kits 4 passed)
+FILES CREATED: services/openhands/studio/kits/plexecute-character/plexecute-logo.png (cut from Richard's screenshot, black made transparent)
+FILES MODIFIED: services/openhands/studio/puppet/cartoon-puppet.js (kit "hat": "cap": crown with seams and a highlight, the peak hanging towards the camera above the brows, the kit's hatLogo on the front panel), services/openhands/studio/puppet/jai_puppet.py (with_images: a kit's logo file is put inline in the scene), services/openhands/studio/puppet/puppet-captions.js (a caption line wider than the frame is set smaller: "COUCH FEELS IMPOSSIBLE." ran off the left edge), services/openhands/studio/kits/plexecute-character/kit.json (hat cap, hatLogo), KIT.md, sheet.png (rebuilt), BUILD_LEDGER.md
+COMMANDS RUN: the cap drawn in eight expressions and poses, then the full kit sheet; the proof scene through jai-puppet scene and HyperFrames with the cap, its frames every 0.5 s
+TESTS RUN: cartoon puppet; studio kits
+RESULT: Richard's character wears a black cap with the Plexecute logo in every pose, in the rendered scene too; no caption line runs off the frame.
+RESEARCH: None
+BLOCKERS: None
+NEXT TASK: The root cause of the shared-session errors (mission f576b4e9) from Richard's worker log; then one installer
