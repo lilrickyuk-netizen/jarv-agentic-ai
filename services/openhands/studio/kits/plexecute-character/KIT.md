@@ -21,6 +21,9 @@ audition of the library): every line he says is made with make_voiceover in that
 ## Look of a scene
 - 1080x1920, 30 fps. Background: one image from generate_image per location (photographic or painted, matching the
   brief), with the furniture he uses in it (a couch facing the camera for sitting). No people in the background.
+- His outlines, hair, arms and legs are near-black, so the part of the background behind him (wall, couch) must be
+  mid-grey or lighter, never near-black: on a black wall his hair and legs disappear (couch-01, 30 November). Dark
+  corners and black-and-lime styling elsewhere in the room are fine.
 - Place him so his hips sit on the seat (`jai-puppet scene --x --y --scale`); look at the review sheet and move him
   until he sits on it, not floating or sunk into it.
 - Captions: bold, white with a black outline, keywords in lime, inside y 288 to 1446 (the bottom 24.7% stays clear).

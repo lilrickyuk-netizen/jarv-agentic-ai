@@ -139,8 +139,16 @@
     var pockets = K.outfit === "hoodie_open" ? el("path", stroke(K.shirtLine, 6), torsoG) : null;
     var armL = el("path", stroke(K.line, K.limbW), torsoG);
     var armR = el("path", stroke(K.line, K.limbW), torsoG);
-    var sleeveL = el("path", { fill: K.shirt, stroke: K.shirtLine, "stroke-width": 8, "stroke-linejoin": "round" }, torsoG);
-    var sleeveR = el("path", { fill: K.shirt, stroke: K.shirtLine, "stroke-width": 8, "stroke-linejoin": "round" }, torsoG);
+    // Long sleeves are one thick stroke along shoulder, elbow and cuff over an outline stroke, so they stay whole at any
+    // bend (30 November: a single outline polygon crossed itself when the elbow bent and the forearm vanished).
+    function longSleeve() {
+      var out = el("path", { fill: "none", stroke: K.shirtLine, "stroke-width": 56, "stroke-linejoin": "round", "stroke-linecap": "butt" }, torsoG);
+      var s = el("path", { fill: "none", stroke: K.shirt, "stroke-width": 44, "stroke-linejoin": "round", "stroke-linecap": "butt" }, torsoG);
+      s.outline = out;
+      return s;
+    }
+    var sleeveL = K.sleeves === "long" ? longSleeve() : el("path", { fill: K.shirt, stroke: K.shirtLine, "stroke-width": 8, "stroke-linejoin": "round" }, torsoG);
+    var sleeveR = K.sleeves === "long" ? longSleeve() : el("path", { fill: K.shirt, stroke: K.shirtLine, "stroke-width": 8, "stroke-linejoin": "round" }, torsoG);
     var handL = el("g", {}, torsoG), handR = el("g", {}, torsoG);
     function hand(g) {
       return {
@@ -293,7 +301,9 @@
         var fx = r.hand[0] - r.elbow[0], fy = r.hand[1] - r.elbow[1], fl = Math.hypot(fx, fy) || 1;
         fx /= fl; fy /= fl;
         var fnx = -fy, fny = fx, cuffX = r.elbow[0] + fx * fl * 0.82, cuffY = r.elbow[1] + fy * fl * 0.82;
-        sleeve.setAttribute("d", "M " + pt(sh[0] + nx * w, sh[1] + ny * w) + " L " + pt(r.elbow[0] + nx * 24, r.elbow[1] + ny * 24) + " L " + pt(cuffX + fnx * 19, cuffY + fny * 19) + " L " + pt(cuffX - fnx * 19, cuffY - fny * 19) + " L " + pt(r.elbow[0] - nx * 24, r.elbow[1] - ny * 24) + " L " + pt(sh[0] - nx * w, sh[1] - ny * w) + " Z");
+        var top = pt(sh[0] - ux * 14, sh[1] - uy * 14), elbow = pt(r.elbow[0], r.elbow[1]);
+        sleeve.setAttribute("d", "M " + top + " L " + elbow + " L " + pt(cuffX, cuffY));
+        sleeve.outline.setAttribute("d", "M " + pt(sh[0] - ux * 10, sh[1] - uy * 10) + " L " + elbow + " L " + pt(cuffX + fx * 6, cuffY + fy * 6));
       } else {
         var ex = sh[0] + ux * 108 * L, ey = sh[1] + uy * 108 * L;
         sleeve.setAttribute("d", "M " + pt(sh[0] + nx * w - ux * 10, sh[1] + ny * w - uy * 10) + " L " + pt(ex + nx * 25, ey + ny * 25) + " L " + pt(ex - nx * 25, ey - ny * 25) + " L " + pt(sh[0] - nx * w - ux * 10, sh[1] - ny * w - uy * 10) + " Z");

@@ -16171,3 +16171,15 @@ RESULT: JAI can perform Richard's approved character on a couch from a tagged or
 RESEARCH: Rhubarb Lip Sync 1.14.0 (MIT), faster-whisper (MIT), Chatterbox Turbo model card (sound tags [chuckle], [laugh], [cough] only), HyperFrames 0.9.58, ElevenLabs voice cloning and Voice Library terms
 BLOCKERS: The sandbox image was not built here (no Docker daemon in this workspace); the 15 image-only sandbox tests need the built image
 NEXT TASK: Richard runs git log --oneline -5, then the installer for this commit; then the 10 s proof on Richard's machine through JAI (Chatterbox man-lively-1089 voice, couch background, the performance)
+
+TASK ID: COUCH-01-FIXES
+TASK NAME: Richard, 30 November 18:24, on JAI's couch-01.mp4: "the arms get cut out when he's talking and the voice sounds robotic"; the story is generic
+STATUS: COMPLETE (backend 1478 passed, 1 skipped; cartoon puppet 8 passed)
+FILES CREATED: None
+FILES MODIFIED: services/openhands/studio/puppet/cartoon-puppet.js (long sleeves drawn as one thick stroke over an outline stroke along shoulder, elbow and cuff: the single outline polygon crossed itself when the elbow bent and the forearm vanished), services/openhands/studio/kits/plexecute-character/KIT.md (the background behind him mid-grey or lighter: on couch-01's near-black wall his hair and legs disappeared), apps/backend/app/core/creative/voiceover.py (chunks: whole sentences spoken together up to 220 characters; trim: each piece's leading and trailing silence removed, 0.05 s kept), apps/backend/tests/test_content.py, BUILD_LEDGER.md
+COMMANDS RUN: couch-01.mp4 (44.2 s, 1080x1920, 60 fps): contact sheet at 1 fps; silencedetect on its audio (26 gaps, most 0.55 to 0.83 s, one after every short sentence); pitch of the voice against Richard's man-lively-1089 clip (median 103 Hz against 109 Hz, the same voice; spread 26 Hz against 43 Hz, flatter); every pose rendered on dark and light backgrounds; the proof scene rendered again through jai-puppet and HyperFrames
+TESTS RUN: sentences grouped up to the limit with none lost or cut, edge silence trimmed, all-quiet audio kept; the whole backend suite; cartoon puppet
+RESULT: His sleeves stay whole in every pose (head_in_hands, fist_up, open_palms, shrug); each voice piece flows across sentences without a 0.7 s stop after each one. The voice itself is not tested here (Chatterbox needs Richard's GPU).
+RESEARCH: None
+BLOCKERS: None
+NEXT TASK: Installer; Richard's next brief asks for a deep script

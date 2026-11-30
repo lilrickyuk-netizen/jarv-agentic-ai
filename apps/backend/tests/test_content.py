@@ -27,23 +27,34 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_a_voiceover_is_spoken_sentence_by_sentence_into_one_wav(monkeypatch):
+def test_a_voiceover_is_spoken_a_few_sentences_at_a_time_without_the_models_edge_silence(monkeypatch):
+    """30 November (couch-01): one short sentence at a time, each ending in the model's silence plus the pause, made the
+    voice robotic. Sentences go together up to CHUNK_CHARS and each piece's edge silence is trimmed."""
+    import numpy as np
+
     monkeypatch.setattr(settings, "CHATTERBOX_URL", "http://chatterbox:8770")
     said = []
+    quiet, loud = np.zeros(12000, np.int16), np.full(24000, 8000, np.int16)  # half a second of silence each side
 
     def answer(request):
         said.append(json.loads(request.content))
-        return httpx.Response(200, content=b"\x01\x00" * 24000)  # one second each
+        return httpx.Response(200, content=np.concatenate([quiet, loud, quiet]).tobytes())
 
     made = _run(voiceover.speak("Plan your life. Execute the plan! Join the waitlist today?",
                                 client=httpx.AsyncClient(transport=httpx.MockTransport(answer))))
-    assert [s["text"] for s in said] == ["Plan your life.", "Execute the plan!", "Join the waitlist today?"]
+    assert [s["text"] for s in said] == ["Plan your life. Execute the plan! Join the waitlist today?"]
     assert said[0]["voice"] == settings.VOICE_PIPELINE_CHATTERBOX_VOICE
+    edge = int(24000 * voiceover.EDGE_KEEP_SECONDS)
     with wave.open(io.BytesIO(made["wav"])) as w:
         assert w.getframerate() == 24000 and w.getnchannels() == 1
-        assert w.getnframes() == 3 * 24000 + 3 * int(24000 * voiceover.PAUSE_SECONDS)
-    assert made["sentences"] == 3 and made["seconds"] == pytest.approx(3.8, abs=0.1)
-    assert list(voiceover.sentences("a" * 650))[0] == "a" * 300   # long sentences are split
+        assert w.getnframes() == 24000 + 2 * edge + int(24000 * voiceover.PAUSE_SECONDS)
+    assert made["sentences"] == 1
+    long_text = " ".join(f"Sentence number {i} is here." for i in range(20))
+    pieces = list(voiceover.chunks(long_text))
+    assert len(pieces) > 1 and all(len(p) <= voiceover.CHUNK_CHARS for p in pieces)
+    assert " ".join(pieces) == long_text   # whole sentences, none lost or cut
+    assert list(voiceover.sentences("a" * 650))[0] == "a" * 300   # long sentences are still split
+    assert voiceover.trim(b"\x01\x00" * 100) == b"\x01\x00" * 100   # all-quiet audio is kept as it is
     with pytest.raises(voiceover.VoiceoverUnavailable, match="turned off"):
         monkeypatch.setattr(settings, "CHATTERBOX_URL", "")
         _run(voiceover.speak("Hello."))
