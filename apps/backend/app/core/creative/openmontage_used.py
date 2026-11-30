@@ -135,3 +135,54 @@ def summary(found: Dict[str, Any]) -> str:
     if found.get("components"):
         parts.append("components: " + ", ".join(found["components"]))
     return "**OpenMontage used:** " + "; ".join(parts) + "."
+
+
+# 30 November: a character video made from a studio kit (services/openhands/studio) is written by jai-puppet, which
+# records in each scene folder what it was made from and with, and every review sheet made of its drafts.
+PUPPET_RECORD = "jai-puppet.json"
+PUPPET_SKIP = {"node_modules", ".git", "renders"}
+
+
+def puppet_used(root: Optional[Path], since: Optional[datetime], max_depth: int = 5) -> List[Dict[str, Any]]:
+    """The kit scenes this mission made (records touched since it started), oldest first."""
+    found: List[Dict[str, Any]] = []
+    if root is None or not Path(root).is_dir():
+        return found
+
+    def walk(folder: Path, depth: int) -> None:
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            if entry.name == PUPPET_RECORD and entry.is_file():
+                try:
+                    touched = datetime.fromtimestamp(entry.stat().st_mtime, timezone.utc)
+                except OSError:
+                    continue
+                if since is None or touched >= since:
+                    record = _json(entry)
+                    if record:
+                        record["scene"] = str(entry.parent)
+                        record["_touched"] = touched
+                        found.append(record)
+            elif entry.is_dir() and not entry.is_symlink() and depth < max_depth and entry.name not in PUPPET_SKIP:
+                walk(entry, depth + 1)
+
+    walk(Path(root), 0)
+    found.sort(key=lambda r: r.pop("_touched"))
+    return found
+
+
+def puppet_summary(scenes: List[Dict[str, Any]]) -> str:
+    """One line for Richard's report: the kits, voices, backgrounds, tools and reviews of the mission's kit scenes."""
+    if not scenes:
+        return ""
+    kits = list(dict.fromkeys(str(s.get("kit") or "?") for s in scenes))
+    voices = list(dict.fromkeys(str(s.get("voice") or "not named") for s in scenes))
+    backgrounds = list(dict.fromkeys(Path(str(s.get("background") or "?")).name for s in scenes))
+    tools = list(dict.fromkeys(t for s in scenes for t in (s.get("tools") or [])))
+    reviews = sum(len(s.get("reviews") or []) for s in scenes)
+    return (f"**Studio kit used:** {', '.join(kits)}; voice {', '.join(voices)}; backgrounds "
+            f"{', '.join(backgrounds)}; tools: {', '.join(tools)}; {len(scenes)} scene"
+            f"{'' if len(scenes) == 1 else 's'}, {reviews} review sheet{'' if reviews == 1 else 's'} of drafts.")

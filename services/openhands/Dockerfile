@@ -224,6 +224,36 @@ ARG CLAUDE_AGENT_SDK_VERSION=0.2.188
 RUN pip install "claude-agent-sdk==${CLAUDE_AGENT_SDK_VERSION}" \
     && python -c "import claude_agent_sdk, openhands.sdk"
 
+# Richard's character videos (30 November): his cartoon character (studio/kits/plexecute-character) talks on screen,
+# lip-synced to a voice. Rhubarb Lip Sync (MIT, Daniel Wolf) turns speech into mouth shapes A to H and X; the official
+# 1.14.0 Linux release, checked against its SHA-256, with its speech models in res/ beside the binary. faster-whisper's
+# base.en model (MIT, in OpenMontage's environment) is downloaded once here for the word timings of captions and
+# expressions, so a mission never waits for it (writable: Hugging Face keeps its lock files beside the model).
+# Before the studio's own files, so changing a kit never downloads these.
+ARG RHUBARB_VERSION=1.14.0
+ARG RHUBARB_SHA256=a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667
+RUN curl -fsSL -o /tmp/rhubarb.zip \
+        "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VERSION}/Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux.zip" \
+    && echo "${RHUBARB_SHA256}  /tmp/rhubarb.zip" | sha256sum -c - \
+    && unzip -q /tmp/rhubarb.zip -d /opt && rm /tmp/rhubarb.zip \
+    && ln -s "/opt/Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux/rhubarb" /usr/local/bin/rhubarb \
+    && chmod -R a+rX "/opt/Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux" \
+    && rhubarb --version | grep -q "${RHUBARB_VERSION}" \
+    && mkdir -p /opt/jai-whisper \
+    && /opt/openmontage/.venv/bin/python -c "from faster_whisper import WhisperModel; \
+WhisperModel('base.en', device='cpu', compute_type='int8', download_root='/opt/jai-whisper')" \
+    && chmod -R a+rwX /opt/jai-whisper
+ENV JAI_PUPPET_WHISPER_DIR=/opt/jai-whisper
+# The studio's character kits and jai-puppet (studio/puppet/jai_puppet.py), run in OpenMontage's environment, which has
+# faster-whisper with PyAV below 19. Also in /etc/profile.d, because the agent's login shell keeps none of the image's
+# environment.
+COPY studio /opt/jai-studio
+RUN printf '#!/bin/sh\nexec /opt/openmontage/.venv/bin/python /opt/jai-studio/puppet/jai_puppet.py "$@"\n' \
+        > /usr/local/bin/jai-puppet && chmod 755 /usr/local/bin/jai-puppet && chmod -R a+rX /opt/jai-studio \
+    && printf 'export JAI_PUPPET_WHISPER_DIR=/opt/jai-whisper\n' > /etc/profile.d/jai-puppet.sh \
+    && chmod 644 /etc/profile.d/jai-puppet.sh \
+    && jai-puppet tags | grep -q head_in_hands
+
 WORKDIR /jai
 COPY app ./app
 COPY tests ./tests

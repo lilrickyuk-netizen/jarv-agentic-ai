@@ -176,7 +176,8 @@ def studio_goal() -> str:
             "identifiable person in a misleading way, and save each clip's source page and licence in the project "
             "(sources.json beside the render). Illustrations and drawn scenes come from JAI's generate_image tool "
             "(FLUX on Richard's GPU, free): one image per scene, opened and remade if it misses the scene or the "
-            "colours; never draw them with code. When the brief names a reference video, study it with "
+            "colours; never draw them with code (a studio kit's figures, below, are the one exception: the kit "
+            "draws them). When the brief names a reference video, study it with "
             "OpenMontage's video_analyzer and match its pacing, hook, structure and look. For speech, transcribe "
             "with OpenMontage's transcriber (word timestamps) and time the captions to its words. "
             "Renders run without AI: start every full or final render (VideoCompose render, npx "
@@ -203,6 +204,40 @@ def studio_goal() -> str:
             "Once the final render passes these checks, stop: never re-source footage or render again a video that "
             "already passes.")
 
+
+# 30 November. Richard: "clone the audios from viral videos ... and have my character sat on a couch speaking showing
+# emotion"; then, told why reusing other creators' audio or voices would be claimed and demonetised: "yes even better
+# original content". His character, approved the same day (green hoodie over a black t-shirt), is drawn once as parts
+# by the sandbox's Cartoon Puppet (services/openhands/studio) and performed with jai-puppet: Rhubarb Lip Sync mouth
+# shapes, faster-whisper word timings, tagged expressions, gestures and looks, word-by-word captions. His two approved
+# series looks are kits beside it. Every studio video is reviewed from a draft's frames every half second before its
+# one final render.
+STUDIO_KITS = "/opt/jai-studio/kits"
+CHARACTER_KITS = (
+    f" STUDIO KITS: the studio's kits are in {STUDIO_KITS}, one folder each with its KIT.md and reference frames: "
+    "plexecute-character (Richard's own cartoon character, sheet.png), plexecute-stick-series (his black stick-figure "
+    "series) and parables (the parables look). When the brief names one (his character, the series, a parable), read "
+    "its KIT.md first and build from that kit without changing its look; for that video the kit replaces "
+    "OpenMontage's pipeline stages, and every other rule here (original words, sound, captions inside the safe area, "
+    "start_render, the final checks) still applies. Richard's character is drawn and performed only by jai-puppet "
+    "(`jai-puppet --help`), never by generate_image: "
+    "1. write the brief's story as an original script tagged with expressions, gestures and looks (`jai-puppet "
+    "tags`), keywords in *asterisks*; "
+    "2. `jai-puppet clean --script <script>` gives the text for make_voiceover, in the voice kit.json names; "
+    "3. `jai-puppet perform --audio <voice.wav> --script <script> --out <performance.json>` (lip sync and word "
+    "times); "
+    "4. one background per location from generate_image, with the furniture he uses (a couch facing the camera to "
+    "sit on) and no people; "
+    "5. `jai-puppet scene --out <scene> --kit <kit.json> --background <image> --audio <voice.wav> --performance "
+    "<performance.json> --voice <voice id> --x --y --scale --shots <shots.json>` writes the HyperFrames project; add "
+    "to its index.html what else the brief asks (more locations, sound effects). "
+    "REVIEW, for every studio video before its final render: render a short draft (for a HyperFrames scene, `npx "
+    "hyperframes render --output .jai/work/draft.mp4 --fps 30 --quality draft` from its folder; otherwise the "
+    "route's own low-scale draft), run `jai-puppet sheet --video <draft> --every 0.5 --out .jai/work/review.png` "
+    "(with --scene <scene> for a kit scene, which records the review), open the sheet and check every frame against "
+    "the kit's reference frames and the brief: placement (seated on the seat, not floating), lip sync, expressions "
+    "on the right words, captions inside the safe area, nothing cut off. Fix and review again, then make the one "
+    "final render through start_render. Your report names the kit, the voice, the backgrounds and the tools used.")
 
 # The sandbox has Hyperframes and its voice (Kokoro through kokoro-onnx, HYPERFRAMES_PYTHON) built in.
 VIDEO_TOOLS_READY = (" Hyperframes and its voice (npx hyperframes tts) are already installed in this sandbox, with "
@@ -1536,7 +1571,8 @@ class MissionTeam:
 
     async def _openmontage_report(self, outcome: Dict[str, Any]) -> Dict[str, Any]:
         """A studio mission's report names what OpenMontage actually ran since the mission began (its pipeline,
-        stages, tools and the composer's components), from OpenMontage's own records in the mission's folder."""
+        stages, tools and the composer's components), from OpenMontage's own records in the mission's folder, and
+        the studio kit scenes jai-puppet made (kit, voice, backgrounds, tools, review sheets) from its records."""
         from sqlalchemy import select
 
         from app.core.creative import openmontage_used
@@ -1555,7 +1591,11 @@ class MissionTeam:
         root = fs_inspector.host_to_container(self.workspace_root) if self.workspace_root else None
         found = openmontage_used.used(root, since)
         outcome["openmontage"] = found
-        outcome["answer"] = openmontage_used.summary(found) + "\n\n" + str(outcome.get("answer") or "")
+        scenes = openmontage_used.puppet_used(root, since)
+        outcome["studio_kits"] = scenes
+        kit_line = openmontage_used.puppet_summary(scenes)
+        outcome["answer"] = ((kit_line + "\n\n" if kit_line else "") + openmontage_used.summary(found) + "\n\n"
+                             + str(outcome.get("answer") or ""))
         return outcome
 
     async def _render_state(self) -> Dict[str, Any]:
@@ -1783,11 +1823,12 @@ class MissionTeam:
         if skill["skill"] == STUDIO:
             return Package(
                 id=SKILL_PACKAGE_ID, title=f"The {skill['skill']}{SKILL_TITLE_END}", specialist=skill["sandbox"][0],
-                goal=studio_goal() + VIDEO_TOOLS_READY + self._product_facts(mission)
+                goal=studio_goal() + CHARACTER_KITS + VIDEO_TOOLS_READY + self._product_facts(mission)
                 + self._content_rules(mission, studio=True),
                 owns=[], depends_on=[], requirements=open_ids,
-                done_when="the finished video and everything the brief names are in the workspace, and OpenMontage's "
-                          "own review and the brief's checks pass", **run)
+                done_when="the finished video and everything the brief names are in the workspace, its draft was "
+                          "reviewed frame by frame every half second before the final render, and OpenMontage's own "
+                          "review (or the kit's) and the brief's checks pass", **run)
         return Package(
             id=SKILL_PACKAGE_ID, title=f"The {skill['skill']}{SKILL_TITLE_END}", specialist=skill["sandbox"][0],
             goal=(f"Invoke the {skill['skill']} skill and follow it yourself from start to finish for this mission: "
