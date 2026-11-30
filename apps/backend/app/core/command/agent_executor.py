@@ -797,7 +797,7 @@ class AgentExecutor:
             "messages": messages,  # checkpoint payload for resume
         }
 
-    async def hard_checks(self) -> Optional[Dict[str, Any]]:
+    async def hard_checks(self, db=None) -> Optional[Dict[str, Any]]:
         """JAI's deterministic conformance checks on the workspace folder (Upgrade 1a), with the workspace's
         authority_docs and superseded_docs. None when the folder or its record cannot be read."""
         import asyncio
@@ -810,7 +810,7 @@ class AgentExecutor:
         try:
             from app.models.workspace import Workspace
 
-            workspace = await self.runtime.db.get(Workspace, self.runtime.workspace_id)
+            workspace = await (db or self.runtime.db).get(Workspace, self.runtime.workspace_id)
             config = dict((workspace.config or {}) if workspace is not None else {})
             folder = fs_inspector.host_to_container(self.workspace_root)
             if folder is None or not folder.is_dir():
@@ -1018,15 +1018,32 @@ class AgentExecutor:
                               "provider stopped answering), so this work is saved but unchecked."]}
 
     async def verify(self, mission: str, summary: str, settled: bool = False) -> Dict[str, Any]:
+        """The independent check (below), on a database session of its own. 30 November (mission f576b4e9): the check
+        ran its tools through the mission's session while the Claude engine's hooks were still writing through it,
+        and the session failed ("concurrent operations are not permitted", "Session is in 'prepared' state",
+        "Session is already flushing"). SQLAlchemy: an AsyncSession is not safe for concurrent tasks; one per task."""
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        async with AsyncSession(bind=self.runtime.db.bind, expire_on_commit=False) as db:
+            try:
+                verdict = await self._verify_with(db, mission, summary, settled)
+                await db.commit()
+                return verdict
+            except BaseException:
+                await db.rollback()
+                raise
+
+    async def _verify_with(self, db, mission: str, summary: str, settled: bool = False) -> Dict[str, Any]:
         """Check the mission with a separate agent that did not do the work: fresh conversation, its own
-        runtime and log entries (operator agent:verifier), look-and-test tools only, no approval requests.
+        runtime, database session and log entries (operator agent:verifier), look-and-test tools only, no approval
+        requests.
 
         settled: the agent ended by naming requirements it left open, each with why (see role_mission._settles).
         The Verifier, not the agent, then decides which of those Richard's request did not ask for; the answer
         carries "request_done": every requirement the request does ask for is met with evidence."""
         from app.core.command.tool_runtime import ToolRuntime
 
-        runtime = ToolRuntime(self.runtime.db, self.runtime.workspace_id, self.runtime.task_id,
+        runtime = ToolRuntime(db, self.runtime.workspace_id, self.runtime.task_id,
                               operator="agent:verifier", authority_level=self.runtime.authority_level,
                               user_id=self.runtime.user_id, session_id=self.runtime.session_id,
                               open_boundary_flows=False)
@@ -1040,7 +1057,7 @@ class AgentExecutor:
         toolbox.withhold([name for name in toolbox.available if name not in VERIFIER_TOOLS])
         tools = toolbox.model_tools() + [_VERDICT]
         trail = _claims(evidence_calls(self.prior_calls, self.runtime.calls))
-        hard = await self.hard_checks()
+        hard = await self.hard_checks(db)
         hard_failures: List[str] = []
         hard_text = ""
         if hard is not None:

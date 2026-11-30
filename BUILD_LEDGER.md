@@ -16219,3 +16219,15 @@ RESULT: Richard's character wears a black cap with the Plexecute logo in every p
 RESEARCH: None
 BLOCKERS: None
 NEXT TASK: The root cause of the shared-session errors (mission f576b4e9) from Richard's worker log; then one installer
+
+TASK ID: CHECK-OWN-SESSION
+TASK NAME: Richard, 30 November 19:06: "im not installing that until we actually fix the problem" (TOOL-RECORD-OWN-SESSION moved the records out of the mission's session without finding what else used it). Root cause from his worker log of mission f576b4e9
+STATUS: COMPLETE (backend 1480 passed, 1 skipped)
+FILES CREATED: None
+FILES MODIFIED: apps/backend/app/core/command/agent_executor.py (verify opens an AsyncSession of its own on the same database, commits or rolls it back, and gives it to the check's ToolRuntime; _verify_with; hard_checks takes the session to read from), apps/backend/tests/test_tool_record_sessions.py, BUILD_LEDGER.md
+COMMANDS RUN: worker-f576.log (5,999 lines) read: run_mission 18:32:35, Claude engine session 18:36:36, the independent check's model calls 18:39:04 to 18:39:08, all six write failures at 18:39:14 (three records at once: "provisioning a new connection", "Session is in 'prepared' state", "Session is already flushing"), the next round's session 18:39:23, the mission's end 18:41:56. Not every tool call failed (TOOL-RECORD-OWN-SESSION said so wrongly): six writes in one second. The check (agent_executor.verify) built its ToolRuntime on the mission's own session and ran its tools outside the engine's lock while the Claude session's last hooks still wrote through that session
+TESTS RUN: the check runs while the mission's session is kept busy and 16 engine records arrive: the check's runtime has its own session, every record arrives, the check's own line too; against the old code the test fails (the check's session is the mission's); the whole backend suite
+RESULT: The independent check never shares the mission's session with the engine; with each record in its own session (TOOL-RECORD-OWN-SESSION), the collision in f576b4e9 cannot happen again. The mission's records also reach the card as they happen: they were committed only with the mission's session before.
+RESEARCH: SQLAlchemy 2.0 asyncio documentation, "Using AsyncSession with Concurrent Tasks"
+BLOCKERS: None
+NEXT TASK: One installer from Richard's character install with every change since; the running card's token count still fills only when an engine session ends
