@@ -118,7 +118,8 @@ class RunPod:
         pod = self.pods.get(pod_id)
         if pod is None or self.engine == "down":
             return httpx.Response(502, text="Bad Gateway")
-        if request.headers.get("authorization") != f"Bearer {pod['env']['WANGP_TOKEN']}":
+        token = pod["env"].get("WANGP_TOKEN") or pod["env"].get("LATENTSYNC_TOKEN")
+        if request.headers.get("authorization") != f"Bearer {token}":
             self.unauthorised.append(path)
             return httpx.Response(401, json={"detail": "a token is needed"})
         if path == "/health":
@@ -419,3 +420,92 @@ def test_the_rented_gpu_runs_the_same_engine_as_richards_own():
     for pin in ("torch==2.10.0+cu128", "torchvision==0.25.0+cu128", "torchaudio==2.10.0+cu128"):
         assert pin in dockerfile and pin in runpod_gpu.BOOT
     assert 'sha256sum -c -' in runpod_gpu.BOOT and "--port 8790" in runpod_gpu.BOOT
+
+
+# 1 December 2026, 11:50: talking clips from one photo were "still unusable"; Richard's own footage lip-synced by
+# LatentSync 1.6 instead, on its own rented GPU.
+
+def _footage(tmp_path, size=2000):
+    footage = tmp_path / "richard.mp4"
+    footage.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"f" * size)
+    return str(footage)
+
+
+def test_lip_sync_rents_latentsync_and_sends_richards_footage_with_the_voice(monkeypatch, tmp_path):
+    photo, voice = _inputs(tmp_path)
+    footage = _footage(tmp_path)
+    rp = RunPod()
+    saved = {}
+
+    async def dispatch(task_id, reason=""):
+        return {"dispatched": True}
+
+    monkeypatch.setattr("app.core.runtime.dispatcher.dispatch_mission", dispatch)
+
+    def write_bytes(host_path, data, overwrite=False):
+        saved[host_path] = data
+        return SimpleNamespace(accessible=True, exists=True, reason=None)
+
+    monkeypatch.setattr("app.core.workspaces.fs_inspector.write_bytes", write_bytes)
+
+    async def run():
+        task_id = await _mission_in()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(rp)) as c:
+            out = await video_clips.start(task_id=task_id, host_root="C:\\x", output_host="C:\\x\\me-talking.mp4",
+                                          request={"model_type": "latentsync_1_6", "prompt": "Richard to camera"},
+                                          audio_container=voice, video_container=footage, client=c)
+            rp.pods["pod1"]["status"], rp.engine = "RUNNING", "ok"
+            await render_jobs.check_once(c)                       # the footage and voice are sent
+            rp.views = [{"status": "finished", "seconds": 95, "facts": {**FACTS, "width": 1080, "height": 1920}}]
+            await render_jobs.check_once(c)
+        return out, await _get(task_id)
+
+    out, task = asyncio.run(run())
+    assert out["success"]
+    body = rp.created[0]
+    assert body["image"] == "python:3.10-slim" and body["cmd"] == [runpod_gpu.BOOT_LATENTSYNC]
+    assert len(body["env"]["LATENTSYNC_TOKEN"]) >= 40 and "WANGP_TOKEN" not in body["env"]
+    import gzip
+
+    assert gzip.decompress(base64.b64decode(body["env"]["JAI_SERVER_GZ"])) == runpod_gpu.LATENTSYNC_FILE.read_bytes()
+    sent = rp.posted[0]
+    assert sent["model_type"] == "latentsync_1_6" and sent["video_name"] == "richard.mp4"
+    assert base64.b64decode(sent["video"])[4:8] == b"ftyp" and base64.b64decode(sent["audio"])[:4] == b"RIFF"
+    assert "image" not in sent
+    job = task.meta_data["render_job"]
+    assert job["engine"] == "latentsync" and job["video_container"] == footage
+    assert task.meta_data["render_result"]["status"] == "finished" and saved == {"C:\\x\\me-talking.mp4": CLIP}
+    assert rp.deleted == ["pod1"]
+
+
+def test_lip_sync_is_refused_without_footage_or_a_rented_gpu_or_with_footage_too_large(monkeypatch, tmp_path):
+    _, voice = _inputs(tmp_path)
+    rp = RunPod()
+
+    async def run(**kw):
+        task_id = await _mission_in()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(rp)) as c:
+            return await video_clips.start(task_id=task_id, host_root="C:\\x", output_host="C:\\x\\a.mp4",
+                                           request={"model_type": kw.pop("model", "latentsync_1_6"), "prompt": "x"},
+                                           client=c, **kw)
+
+    assert "needs video" in asyncio.run(run(audio_container=voice))["error"]
+    too_big = _footage(tmp_path, size=video_clips.FOOTAGE_LIMIT + 1)
+    refused = asyncio.run(run(audio_container=voice, video_container=too_big))["error"]
+    assert "larger than 60 MB" in refused and "ffmpeg" in refused and "-t <voice seconds + 1>" in refused
+    assert "lip sync only" in asyncio.run(run(model="t2v_2_2", video_container=_footage(tmp_path)))["error"]
+    monkeypatch.setattr(settings, "CLIPS_RUNNER", "local")
+    assert "rented GPU only" in asyncio.run(run(audio_container=voice, video_container=_footage(tmp_path)))["error"]
+    assert rp.created == []  # nothing was rented for any of them
+
+
+def test_the_lip_sync_gpu_runs_jais_own_server_and_never_insightfaces_models():
+    service = repo_path("services", "latentsync")
+    assert (service / "server.py").read_bytes() == runpod_gpu.LATENTSYNC_FILE.read_bytes()
+    boot = runpod_gpu.BOOT_LATENTSYNC
+    assert 'git -C "$V/code" checkout -q "$LATENTSYNC_REF"' in boot and len(runpod_gpu.LATENTSYNC_REF) == 40
+    assert "insightface==|onnxruntime-gpu==" in boot  # left out of LatentSync's requirements
+    assert "torch==2.7.1+cu128" in boot and "ByteDance/LatentSync-1.6 latentsync_unet.pt whisper/tiny.pt" in boot
+    code = runpod_gpu.LATENTSYNC_FILE.read_text()
+    assert "processor.FaceDetector = FaceMeshDetector" in code
+    assert "import insightface" not in code and "from insightface" not in code

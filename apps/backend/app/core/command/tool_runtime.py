@@ -1283,7 +1283,8 @@ class ToolRuntime:
                               audio_host: Optional[str] = None, upscale: Optional[str] = None,
                               scale: Optional[float] = None, seed: Optional[int] = None,
                               settings: Optional[Dict[str, Any]] = None, root_host: Optional[str] = None,
-                              licence_file: Optional[str] = None, shown_as: Optional[str] = None) -> Dict[str, Any]:
+                              licence_file: Optional[str] = None, shown_as: Optional[str] = None,
+                              video_host: Optional[str] = None) -> Dict[str, Any]:
         """A video clip made on JAI's GPU by WanGP (creative/video_clips), saved at host_path in the workspace; the
         mission pauses on it as on a render and comes back with its facts."""
         import re
@@ -1291,7 +1292,8 @@ class ToolRuntime:
         from app.core.creative import video_clips
 
         inputs = {"path": host_path, "model": model, "prompt": (prompt or "")[:200], "seconds": seconds,
-                  "resolution": resolution, "image": image_host, "audio": audio_host, "upscale": upscale}
+                  "resolution": resolution, "image": image_host, "audio": audio_host, "upscale": upscale,
+                  "video": video_host}
         denied = await self._enforce("make_video_clip", path=host_path, content=prompt)
         if denied:
             return denied
@@ -1304,7 +1306,7 @@ class ToolRuntime:
         if resolution and not re.fullmatch(r"\d{3,4}x\d{3,4}", resolution):
             return {"success": False, "error": "resolution is width x height, for example 1280x720 or 832x480."}
         found = {}
-        for name, value in (("image", image_host), ("audio", audio_host)):
+        for name, value in (("image", image_host), ("audio", audio_host), ("video", video_host)):
             if value:
                 container = fs_inspector.host_to_container(value)
                 if container is None:
@@ -1314,7 +1316,8 @@ class ToolRuntime:
                                       request={"model_type": model, "prompt": prompt, "resolution": resolution,
                                                "seconds": seconds, "upscale": upscale, "scale": scale, "seed": seed,
                                                "settings": dict(settings or {})},
-                                      image_container=found.get("image"), audio_container=found.get("audio"))
+                                      image_container=found.get("image"), audio_container=found.get("audio"),
+                                      video_container=found.get("video"))
         if out.get("success") and licence_file:
             existing = fs_inspector.read_file(licence_file, max_bytes=400_000)
             text = existing.data.get("content", "") if existing.accessible and existing.exists else (

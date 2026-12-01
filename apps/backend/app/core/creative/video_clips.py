@@ -42,18 +42,23 @@ BUSY_KEY = "wangp:busy"                 # the mission whose clip has the GPU
 RENTING_KEY = "wangp:renting"           # a GPU being rented for a clip, so two are never rented at once
 WAKE_SECONDS = 600.0                    # WanGP loads its runtime when it starts (models load on a job's first use)
 INPUT_LIMIT = 200_000_000               # a start image or a voice handed to a clip
+# Footage for lip sync goes to the rented GPU through RunPod's proxy, which ends a request after 100 seconds: trimmed
+# to the voice's length and re-encoded at 1080p it is a few tens of MB.
+FOOTAGE_LIMIT = 60_000_000
+LIPSYNC = "latentsync_1_6"
 ENGINE = "WanGP (deepbeepmeep/Wan2GP, WanGP Community License 2.0)"
 # The models to start with (WanGP model ids; any other WanGP model may be named, the service checks it). The first are
-# for the rented 80-96 GB GPU, the rest for Richard's 6 GB card.
+# for the rented 80-96 GB GPU, the rest for Richard's 6 GB card. Talking clips made from one photo (Magi Human,
+# InfiniteTalk, LongCat Avatar) are not suggested: Richard found them "really bad quality" on 1 December; his talking
+# clips are his own footage lip-synced by LatentSync.
 SUGGESTED = {
     "t2v_2_2": "Wan 2.2 14B: text to video, 1280x720 (rented GPU)",
     "i2v_2_2": "Wan 2.2 14B: a start image to video, 1280x720 (rented GPU)",
-    "magi_human_sr1080": "Magi Human 15B: a person speaking from a photo and a voice, 1080p (rented GPU)",
+    "latentsync_1_6": "LatentSync 1.6: real footage of a speaker (video) lip-synced to a new voice (audio), the face "
+                      "and everything else kept as filmed (rented GPU)",
     "ti2v_2_2": "Wan 2.2 TI2V 5B: text or a start image to video, up to 720p",
     "t2v_1.3B": "Wan 2.1 1.3B: text to video, 480p, the lightest",
     "vace_1.3B": "Wan 2.1 VACE 1.3B: video guided by references and controls",
-    "infinitetalk": "InfiniteTalk: a talking person from a photo and a voice",
-    "longcat_avatar_v1_6": "LongCat Avatar 1.6: one or two people speaking from a photo and a voice",
 }
 
 
@@ -144,23 +149,31 @@ async def give_gpu_back(job: Dict[str, Any]) -> None:
         logger.info(f"clip GPU hold not cleared: {exc}")
 
 
-def _b64(container_path: Optional[str], what: str) -> Optional[str]:
+def _b64(container_path: Optional[str], what: str, limit: int = INPUT_LIMIT) -> Optional[str]:
     if not container_path:
         return None
     path = Path(container_path)
     if not path.is_file():
         raise ClipUnavailable(f"The {what} {container_path} is not in the workspace.")
-    if path.stat().st_size > INPUT_LIMIT:
-        raise ClipUnavailable(f"The {what} is larger than {INPUT_LIMIT // 1_000_000} MB.")
+    if path.stat().st_size > limit:
+        if what == "footage":
+            raise ClipUnavailable(f"The footage is larger than {limit // 1_000_000} MB, too large to send to the "
+                                  "rented GPU in time. Trim it to the voice's length and re-encode it first, in the "
+                                  "sandbox: ffmpeg -i <footage> -t <voice seconds + 1> -vf "
+                                  "\"scale='if(gt(iw,ih),-2,1080)':'if(gt(iw,ih),1080,-2)'\" -r 25 -c:v libx264 "
+                                  "-crf 20 -an <trimmed>.mp4 (the shorter side 1080)")
+        raise ClipUnavailable(f"The {what} is larger than {limit // 1_000_000} MB.")
     return base64.b64encode(path.read_bytes()).decode()
 
 
 def _body(job_id: str, request: Dict[str, Any], image_container: Optional[str],
-          audio_container: Optional[str]) -> Dict[str, Any]:
+          audio_container: Optional[str], video_container: Optional[str] = None) -> Dict[str, Any]:
     body = {"job_id": job_id, **{k: v for k, v in request.items() if v not in (None, "", {})},
             "image": _b64(image_container, "start image"), "audio": _b64(audio_container, "voice"),
+            "video": _b64(video_container, "footage", FOOTAGE_LIMIT),
             "image_name": Path(image_container).name if image_container else None,
-            "audio_name": Path(audio_container).name if audio_container else None}
+            "audio_name": Path(audio_container).name if audio_container else None,
+            "video_name": Path(video_container).name if video_container else None}
     return {k: v for k, v in body.items() if v is not None}
 
 
@@ -197,7 +210,8 @@ def _result(status: str, facts: Dict[str, Any], seconds: Any = None) -> Dict[str
 
 async def _start_rented(task_id: UUID, host_root: str, output_host: str, request: Dict[str, Any],
                         image_container: Optional[str], audio_container: Optional[str],
-                        client: Optional[httpx.AsyncClient]) -> Dict[str, Any]:
+                        client: Optional[httpx.AsyncClient], video_container: Optional[str] = None,
+                        engine: str = "wangp") -> Dict[str, Any]:
     """A clip on a GPU rented for it (creative/runpod_gpu): rented now, the clip posted by the watcher once the rented
     GPU's engine answers."""
     from app.core.creative import render_jobs, runpod_gpu
@@ -209,7 +223,9 @@ async def _start_rented(task_id: UUID, host_root: str, output_host: str, request
                                            "this one when that clip has finished."}
     job_id = f"clip-{str(task_id)[:8]}-{uuid4().hex[:8]}"
     try:
-        _b64(image_container, "start image"), _b64(audio_container, "voice")  # checked now, sent when it answers
+        # checked now, sent when it answers
+        _b64(image_container, "start image"), _b64(audio_container, "voice")
+        _b64(video_container, "footage", FOOTAGE_LIMIT)
     except ClipUnavailable as exc:
         return {"success": False, "error": str(exc)}
     redis = await _redis()
@@ -219,7 +235,7 @@ async def _start_rented(task_id: UUID, host_root: str, output_host: str, request
     owned = client is None
     client = client or httpx.AsyncClient()
     try:
-        rented = await runpod_gpu.rent(client, job_id)
+        rented = await runpod_gpu.rent(client, job_id, engine=engine)
         current = await runpod_gpu.held() or {}
         await redis.set(runpod_gpu.POD_KEY, json.dumps({**current, "task_id": str(task_id)}))
     except runpod_gpu.RentRefused as exc:
@@ -234,7 +250,8 @@ async def _start_rented(task_id: UUID, host_root: str, output_host: str, request
            "gpu": rented["gpu"], "cost_per_hour": rented["cost_per_hour"], "data_centre": rented["data_centre"],
            "model_type": request.get("model_type"), "prompt": str(request.get("prompt") or "")[:500],
            "request": {k: v for k, v in request.items() if v not in (None, "", {})},
-           "image_container": image_container, "audio_container": audio_container,
+           "image_container": image_container, "audio_container": audio_container, "engine": engine,
+           "video_container": video_container,
            "command": f"WanGP {request.get('model_type')} on a rented {rented['gpu']}", "output": output_host,
            "outputs": [output_host], "renders": 1, "status": "queued", "step": "starting the rented GPU",
            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "host_root": host_root}
@@ -294,7 +311,7 @@ async def _view_rented(job: Dict[str, Any], client: httpx.AsyncClient) -> Option
             if ready != "ok":
                 return {"status": "queued", "step": "loading WanGP on the rented GPU"}
             body = _body(job["job_id"], dict(job.get("request") or {}), job.get("image_container"),
-                         job.get("audio_container"))
+                         job.get("audio_container"), job.get("video_container"))
             sent = await client.post(f"{base}/jobs", headers=headers, json=body, timeout=90.0)
         except ClipUnavailable as exc:
             return await fail(str(exc))
@@ -335,7 +352,7 @@ def _json(answer: httpx.Response) -> Dict[str, Any]:
 
 async def start(*, task_id: Optional[UUID], host_root: str, output_host: str, request: Dict[str, Any],
                 image_container: Optional[str] = None, audio_container: Optional[str] = None,
-                client: Optional[httpx.AsyncClient] = None) -> Dict[str, Any]:
+                client: Optional[httpx.AsyncClient] = None, video_container: Optional[str] = None) -> Dict[str, Any]:
     """Start one clip and keep it on the mission as its render (render_jobs): {"success", "job_id", "next"} or
     {"success": False, "error"}."""
     from app.core.creative import render_jobs, runpod_gpu
@@ -345,6 +362,17 @@ async def start(*, task_id: Optional[UUID], host_root: str, output_host: str, re
     current = render_jobs.rendering(await render_jobs._meta(task_id) or {})
     if current is not None:
         return render_jobs._already(current["job_id"], str(current.get("status")))
+    if str(request.get("model_type") or "").lower().startswith("latentsync"):
+        if not (video_container and audio_container):
+            return {"success": False, "error": "Lip sync (latentsync_1_6) needs video, footage of the speaker in this "
+                                               "workspace, and audio, the voice to sync to it."}
+        if not runpod_gpu.wanted():
+            return {"success": False, "error": "Lip sync runs on a rented GPU only (LatentSync needs about 18 GB): "
+                                               "Richard's RunPod key is not set, or CLIPS_RUNNER is local."}
+        return await _start_rented(task_id, host_root, output_host, {**request, "model_type": LIPSYNC},
+                                   image_container, audio_container, client, video_container, "latentsync")
+    if video_container:
+        return {"success": False, "error": "video (footage) is for lip sync only: model latentsync_1_6."}
     if runpod_gpu.wanted():
         return await _start_rented(task_id, host_root, output_host, request, image_container, audio_container, client)
     base = wangp_url()
@@ -487,6 +515,11 @@ async def _stop_local_if_idle() -> Dict[str, Any]:
 
 
 def licence_entry(path: str, model_type: str, prompt: str) -> str:
+    if str(model_type).lower().startswith("latentsync"):
+        return (f"\n- `{path}`: Richard's own footage lip-synced to a voice by JAI with LatentSync 1.6 (ByteDance), "
+                f"{datetime.now(timezone.utc).date().isoformat()}. Code Apache-2.0, weights CreativeML OpenRAIL++ "
+                "(use allowed, commercial included, within its use restrictions); faces found with MediaPipe "
+                "(Apache-2.0). Only Richard's own likeness and voices he may use.\n")
     return (f"\n- `{path}`: video clip made with WanGP ({model_type}) by JAI, "
             f"{datetime.now(timezone.utc).date().isoformat()}. WanGP Community License 2.0: free for this use; the "
             f"clip may be published and sold, with \"Made with WanGP\" when sold on its own. Prompt: "

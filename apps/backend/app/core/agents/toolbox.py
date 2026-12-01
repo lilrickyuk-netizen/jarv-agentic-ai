@@ -338,23 +338,27 @@ WORKSPACE_TOOLS: Dict[str, ToolSpec] = {
     "make_video_clip": ToolSpec(
         "make_video_clip", "Make a short video clip with WanGP (open video models; its clips may be published and "
         "sold) and save it in the workspace (assets/videos/ by default), recorded in ASSET_LICENCES.md. With "
-        "Richard's RunPod key set, each clip runs on a GPU rented for it (80-96 GB, by the hour, within his daily cap) and given back "
-        "when it is collected: use the full models there, t2v_2_2 (Wan 2.2 14B, text to video, 1280x720), i2v_2_2 "
-        "(Wan 2.2 14B, a start image to video), magi_human_sr1080 (a person speaking from a photo in image and a voice "
-        "in audio, 1080p), longcat_avatar_v1_6 or multitalk_720p. On Richard's own 6 GB card: ti2v_2_2 (Wan 2.2 5B, "
-        "up to 720p), t2v_1.3B (480p, the lightest), vace_1.3B (guided by references), infinitetalk (a person "
-        "speaking). model: a WanGP model id; any other WanGP model may be named. prompt: what happens, the look, the "
-        "camera. seconds: the length "
-        "(a few seconds per clip; longer ones are made in pieces). resolution: e.g. 832x480 or 1280x704. image: a "
-        "start image or the speaker's photo in this workspace; audio: the voice or song that drives a talking clip. "
-        "upscale and scale: a WanGP upscaler (flashvsr, lanczos) and its factor, for a sharper clip from a smaller "
-        "render. settings: further WanGP settings. Renders take many minutes and run with no AI: JAI returns the job "
-        "id at once, then end your turn; the mission comes back to you with the clip's facts. One clip or render at "
-        "a time per mission. A clip is material for the video: the finished video is still rendered through "
-        "start_render. Never make a real person's likeness except Richard's own, from his own photo.",
+        "Richard's RunPod key set, each clip runs on a GPU rented for it (80-96 GB, by the hour, within his daily "
+        "cap) and given back when it is collected: use the full models there, t2v_2_2 (Wan 2.2 14B, text to video, "
+        "1280x720) and i2v_2_2 (Wan 2.2 14B, a start image to video) for b-roll, animation and cinematic shots. "
+        "Richard speaking: latentsync_1_6 (LatentSync 1.6), his own real footage in video lip-synced to a voice in "
+        "audio, with his face and everything else kept as filmed (footage longer than the voice is not needed: "
+        "shorter footage plays forwards and backwards; trim and re-encode it to the voice's length at 1080p first, "
+        "under 60 MB); talking clips made from a single photo look waxy and are not for his content. On Richard's "
+        "own 6 GB card: ti2v_2_2 (Wan 2.2 5B, up to 720p), t2v_1.3B (480p, the lightest), vace_1.3B (guided by "
+        "references). model: a WanGP model id or latentsync_1_6; any other WanGP model may be named. prompt: what "
+        "happens, the look, the camera (for lip sync, what the clip is). seconds: the length (a few seconds per "
+        "clip; longer ones are made in pieces). resolution: e.g. 832x480 or 1280x720. image: a start image in this "
+        "workspace; audio: the voice or song; video: the speaker's footage, for lip sync. upscale and scale: a WanGP "
+        "upscaler (flashvsr, lanczos) and its factor, for a sharper clip from a smaller render. settings: further "
+        "WanGP settings. Renders take many minutes and run with no AI: JAI returns the job id at once, then end "
+        "your turn; the mission comes back to you with the clip's facts. One clip or render at a time per mission. "
+        "A clip is material for the video: the finished video is still rendered through start_render. Never make a "
+        "real person's likeness except Richard's own, from his own photo or footage.",
         _schema({"model": {"type": "string"}, "prompt": {"type": "string"}, "path": _PATH_PROP,
                  "seconds": {"type": "number"}, "resolution": {"type": "string"}, "image": {"type": "string"},
-                 "audio": {"type": "string"}, "upscale": {"type": "string"}, "scale": {"type": "number"},
+                 "audio": {"type": "string"}, "video": {"type": "string"}, "upscale": {"type": "string"},
+                 "scale": {"type": "number"},
                  "seed": {"type": "integer"}, "settings": {"type": "object"}}, ["model", "prompt"]), "workspace"),
     "start_render": ToolSpec("start_render", "Render a finished video, or run a long check, with no AI cost and "
                              "no time limit: give the command (OpenMontage's VideoCompose run with its Python, npx "
@@ -881,7 +885,7 @@ class AgentToolbox:
                                            shown_as=str(args["path"]))
             if name == "make_video_clip":
                 found = {}
-                for key in ("image", "audio"):
+                for key in ("image", "audio", "video"):
                     if str(args.get(key) or "").strip():
                         found[key], refusal = self._resolve_host(str(args[key]))
                         if refusal:
@@ -899,7 +903,7 @@ class AgentToolbox:
                     scale=number("scale", float), seed=number("seed", int),
                     settings=args.get("settings") if isinstance(args.get("settings"), dict) else None,
                     root_host=self.root_host, licence_file=self._resolve_host("ASSET_LICENCES.md")[0],
-                    shown_as=str(args["path"]))
+                    shown_as=str(args["path"]), video_host=found.get("video"))
             if name == "generate_image":
                 from app.core.creative import images
 

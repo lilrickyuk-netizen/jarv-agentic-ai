@@ -288,6 +288,7 @@ def test_the_tool_checks_its_inputs_and_is_offered_like_start_render(monkeypatch
     for model in video_clips.SUGGESTED:
         assert model in spec.description
     assert "Richard's own" in spec.description and "start_render" in spec.description
+    assert "video" in spec.input_schema["properties"] and "lip-synced" in spec.description  # 1 December: lip sync
 
     runtime = SimpleNamespace(task_id=None, authority_level=3)
 

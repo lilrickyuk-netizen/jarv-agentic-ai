@@ -87,6 +87,44 @@ exec "$V/venv/bin/python" -m uvicorn --app-dir /opt/jai server:app --host 0.0.0.
 """
 
 
+# LatentSync (1 December 2026: Richard's talking clips, real footage with the mouth made again). Pinned like WanGP;
+# Python 3.10 as its own setup; PyTorch 2.7.1 for CUDA 12.8 instead of its 2.5.1 for 12.1, which has no kernels for
+# the RTX PRO 6000 (Blackwell); InsightFace and its ONNX runtime left out (their pretrained face models are for
+# non-commercial research only: JAI's server finds faces with MediaPipe, already in LatentSync's requirements); Gradio
+# left out (LatentSync's own web page, not used). Its weights: ByteDance/LatentSync-1.6 on Hugging Face (OpenRAIL++).
+LATENTSYNC_REF = "a229c3948406bc2cf6eaf4873e662e70c6a04746"
+LATENTSYNC_FILE = Path(__file__).resolve().parent / "rented" / "latentsync_server.py"
+BOOT_LATENTSYNC = r"""set -eu
+export DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
+V=/workspace/jai/latentsync
+mkdir -p "$V/data" "$V/hf" /opt/jai
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends git curl ffmpeg libgl1 libglib2.0-0 build-essential >/dev/null
+printf %s "$JAI_SERVER_GZ" | base64 -d | gunzip > /opt/jai/server.py
+echo "$JAI_SERVER_SHA256  /opt/jai/server.py" | sha256sum -c -
+export HF_HOME="$V/hf"
+if [ ! -f "$V/ready-$LATENTSYNC_REF" ]; then
+  rm -rf "$V/code" "$V/venv" "$V"/ready-*
+  git clone -q https://github.com/bytedance/LatentSync.git "$V/code"
+  git -C "$V/code" checkout -q "$LATENTSYNC_REF"
+  python -m venv "$V/venv"
+  "$V/venv/bin/pip" install -q --retries 10 --timeout 120 "torch==2.7.1+cu128" "torchvision==0.22.1+cu128" \
+    --index-url https://download.pytorch.org/whl/cu128
+  grep -v -E '^(torch==|torchvision==|--extra-index-url|insightface==|onnxruntime-gpu==|gradio==)' \
+    "$V/code/requirements.txt" > /tmp/requirements.txt
+  "$V/venv/bin/pip" install -q --retries 10 --timeout 120 -r /tmp/requirements.txt "fastapi>=0.115,<1" \
+    "uvicorn[standard]>=0.30,<1"
+  "$V/venv/bin/huggingface-cli" download ByteDance/LatentSync-1.6 latentsync_unet.pt whisper/tiny.pt \
+    --local-dir "$V/code/checkpoints"
+  touch "$V/ready-$LATENTSYNC_REF"
+fi
+cd "$V/code"
+export LATENTSYNC_DATA="$V/data"
+exec "$V/venv/bin/python" -m uvicorn --app-dir /opt/jai server:app --host 0.0.0.0 --port 8790
+"""
+ENGINES = ("wangp", "latentsync")
+
+
 class RentRefused(RuntimeError):
     """No GPU was rented: no key, the cap, no credit, none of the chosen GPUs free; the reason is for the mission."""
 
@@ -124,8 +162,8 @@ def proxy_url(pod_id: str) -> str:
     return f"https://{pod_id}-{PORT}.proxy.runpod.net"
 
 
-def server_env() -> Dict[str, str]:
-    code = SERVER_FILE.read_bytes()
+def server_env(engine: str = "wangp") -> Dict[str, str]:
+    code = (LATENTSYNC_FILE if engine == "latentsync" else SERVER_FILE).read_bytes()
     return {"JAI_SERVER_GZ": base64.b64encode(gzip.compress(code, mtime=0)).decode(),
             "JAI_SERVER_SHA256": hashlib.sha256(code).hexdigest()}
 
@@ -234,7 +272,14 @@ async def volume(client: httpx.AsyncClient) -> Dict[str, Any]:
 
 # --- renting and giving back -----------------------------------------------------------------------------------
 
-def pod_body(name: str, gpu_id: str, vol: Dict[str, Any], token: str) -> Dict[str, Any]:
+def pod_body(name: str, gpu_id: str, vol: Dict[str, Any], token: str, engine: str = "wangp") -> Dict[str, Any]:
+    if engine == "latentsync":
+        return {"name": name, "cloud": "SECURE", "dataCenterIds": [vol["dataCenter"]],
+                "gpu": {"id": gpu_id, "count": 1, "minCudaVersion": "12.8"},
+                "mounts": {"network": [{"volumeId": vol["id"], "path": "/workspace"}]},
+                "image": "python:3.10-slim", "entrypoint": ["bash", "-c"], "cmd": [BOOT_LATENTSYNC],
+                "ports": [f"{PORT}/http"], "disk": 40,
+                "env": {"LATENTSYNC_TOKEN": token, "LATENTSYNC_REF": LATENTSYNC_REF, **server_env("latentsync")}}
     return {"name": name, "cloud": "SECURE", "dataCenterIds": [vol["dataCenter"]],
             "gpu": {"id": gpu_id, "count": 1, "minCudaVersion": "12.8"},
             "mounts": {"network": [{"volumeId": vol["id"], "path": "/workspace"}]},
@@ -243,8 +288,10 @@ def pod_body(name: str, gpu_id: str, vol: Dict[str, Any], token: str) -> Dict[st
                     "WANGP_OVERRIDES": OVERRIDES, "WANGP_ATTENTION": "sdpa", **server_env()}}
 
 
-async def rent(client: httpx.AsyncClient, job_id: str, *, sleep=asyncio.sleep) -> Dict[str, Any]:
-    """Rent one GPU for a clip: {"pod_id", "gpu", "cost_per_hour", "created", "base"}, the token kept in Redis only.
+async def rent(client: httpx.AsyncClient, job_id: str, *, engine: str = "wangp",
+               sleep=asyncio.sleep) -> Dict[str, Any]:
+    """Rent one GPU for a clip with one engine (WanGP, or LatentSync for lip sync): {"pod_id", "gpu", "cost_per_hour",
+    "created", "base", "engine"}, the token kept in Redis only.
     Refused (RentRefused, with the reason) without a key, past the cap, without credit, or with none of the chosen GPUs
     free in the volume's data centre."""
     if not api_key():
@@ -268,7 +315,7 @@ async def rent(client: httpx.AsyncClient, job_id: str, *, sleep=asyncio.sleep) -
                          f"${limit:.2f} daily cap")
             continue
         for attempt in (1, 2):
-            answer = await _api(client, "POST", "/v2/pods", json=pod_body(name, gpu_id, vol, token))
+            answer = await _api(client, "POST", "/v2/pods", json=pod_body(name, gpu_id, vol, token, engine))
             if answer.status_code in (429,) or answer.status_code >= 500:
                 await sleep(5.0 * attempt)
                 continue
@@ -276,7 +323,8 @@ async def rent(client: httpx.AsyncClient, job_id: str, *, sleep=asyncio.sleep) -
         if answer.status_code in (200, 201):
             pod = answer.json()
             rented = {"pod_id": pod["id"], "gpu": gpu_id, "cost_per_hour": float(pod.get("cost") or price),
-                      "created": time.time(), "base": proxy_url(pod["id"]), "data_centre": vol["dataCenter"]}
+                      "created": time.time(), "base": proxy_url(pod["id"]), "data_centre": vol["dataCenter"],
+                      "engine": engine}
             await _record(pod["id"], cost_per_hour=rented["cost_per_hour"], created=rented["created"], ended=None,
                           gpu=gpu_id, job_id=job_id)
             await (await _redis()).set(POD_KEY, json.dumps({**rented, "token": token, "job_id": job_id}))
