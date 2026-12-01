@@ -106,6 +106,9 @@ def build_settings(sess, req: "JobRequest", folder: Path) -> Dict[str, Any]:
             path = folder / f"{name}{suffix}"
             path.write_bytes(base64.b64decode(value))
             settings[key] = str(path)
+    if settings.get("image_start") and "I" in str(settings.get("video_prompt_type") or ""):
+        # the model is driven by a reference image (LongCat Avatar's anchor), not a start frame: the photo goes there
+        settings["image_refs"] = [settings.pop("image_start")]
     if req.upscale:
         from postprocessing.spatial_upsamplers import build_upsampling_value
 

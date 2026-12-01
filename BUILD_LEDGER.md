@@ -16267,3 +16267,14 @@ RESULT: With Richard's key set, JAI makes each video clip on a GPU rented for it
 RESEARCH: RunPod pricing (RTX PRO 6000 $2.69/hr, H100 PCIe $2.89/hr, A100 SXM $2.19/hr on the page Richard showed); RunPod docs on ports, network and global volumes, GPU ids and pod creation
 BLOCKERS: None here. The first rented clip installs WanGP into the volume and downloads the models (once), so it is the slowest and dearest; jai-premium-test.sh measures it on Richard's account
 NEXT TASK: install-jai-rented-clips.sh after Richard's git log; then jai-premium-test.sh
+
+TASK ID: LONGCAT-REFERENCE-IMAGE
+TASK NAME: Richard, 1 December 10:58: the talking-clip comparison's LongCat Avatar clip failed on the rented GPU with "You must provide at least one Reference Image"
+STATUS: COMPLETE
+FILES CREATED: None
+FILES MODIFIED: services/wangp/server.py (a model whose settings take a reference image, video_prompt_type with "I", such as LongCat Avatar's "KI" anchor, gets the speaker's photo as image_refs instead of a start frame), apps/backend/app/core/creative/rented/wangp_server.py (the same file, sent to rented GPUs), services/wangp/tests/test_server.py, BUILD_LEDGER.md
+COMMANDS RUN: WanGP at its pinned commit read: wgp.py ("I" in video_prompt_type needs image_refs), models/longcat/longcat_handler.py (fix_settings sets video_prompt_type "KI", one anchor reference image), shared/api.py (flags inferred from the media given)
+TESTS RUN: a model driven by a reference image gets the photo as its one reference and not as a start frame, with the voice driving it (fails on the code before the fix); the WanGP service's tests (6 passed); the whole backend suite (1497 passed, 1 skipped)
+RESULT: LongCat Avatar takes Richard's photo as its anchor reference, so his talking clip can be made with it.
+BLOCKERS: None
+NEXT TASK: Installer after Richard's git log; LongCat clip made again (ONLY=longcat bash ~/jai-talking-compare.sh)

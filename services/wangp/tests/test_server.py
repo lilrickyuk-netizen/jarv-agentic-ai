@@ -65,7 +65,10 @@ class Session:
         self.out = out
 
     def get_default_settings(self, model_type):
-        return {"model_type": model_type, "resolution": "832x480", "num_inference_steps": 30, "video_length": 81}
+        defaults = {"model_type": model_type, "resolution": "832x480", "num_inference_steps": 30, "video_length": 81}
+        if model_type.startswith("longcat_avatar"):  # driven by an anchor reference image, as WanGP's LongCat sets
+            defaults["video_prompt_type"] = "KI"
+        return defaults
 
     def get_model_schema(self, model_type):
         return {"name": model_type} if model_type != "nope" else None
@@ -190,3 +193,16 @@ def test_on_a_rented_gpu_every_request_needs_the_token(service, token):
             assert stranger.get(path).status_code == 401, path
         assert stranger.post("/jobs", json={"job_id": "c5", "model_type": "t2v_1.3B"}).status_code == 401
         assert stranger.get("/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_a_model_driven_by_a_reference_image_gets_the_photo_as_its_reference(service):
+    # 1 December 2026: LongCat Avatar refused Richard's photo as a start frame ("You must provide at least one
+    # Reference Image"); its default video_prompt_type "KI" takes the speaker's photo as an anchor reference
+    client, _ = service
+    client.post("/jobs", json={"job_id": "clip-lc", "model_type": "longcat_avatar_v1_6", "prompt": "x",
+                               "image": base64.b64encode(b"\x89PNG me").decode(), "image_name": "me.png",
+                               "audio": base64.b64encode(b"RIFF voice").decode(), "audio_name": "voice.wav"})
+    _wait(client, "clip-lc")
+    sent = Session.submitted[-1]
+    assert "image_start" not in sent and len(sent["image_refs"]) == 1
+    assert Path(sent["image_refs"][0]).read_bytes() == b"\x89PNG me" and sent["audio_prompt_type"] == "A"
