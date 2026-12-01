@@ -231,6 +231,10 @@ ENGINEERING_RULES = (
     "what failed (with the path of the full log), and a check that passed is not run again while nothing it depends "
     "on (the commit, the changed and new files, the command) has changed; `jai-check --fresh -- <command>` forces a "
     "run. "
+    "Reference videos: `jai-compare` splits a reference into scenes, makes measuring sheets with a grid, and "
+    "puts your version beside the reference at the same seconds (`jai-compare side REF MINE --at 1 4 6.5`, MINE a "
+    "video, a folder of stills or a page that draws with window.render(t)); open the sheet it prints. Blender 4.5 "
+    "is installed (`blender -b`, Cycles on the CPU, EEVEE or Workbench) for 3D work. "
     "Evidence: a requirement is done only when a command in this conversation shows it; report failures exactly. "
     "Only Richard can approve pushing, publishing, deploying, spending money and anything outside this workspace.")
 

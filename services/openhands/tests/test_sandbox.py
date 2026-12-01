@@ -509,3 +509,24 @@ def test_yt_dlp_has_the_release_that_solves_youtubes_n_challenge_with_deno_and_i
         assert "yt_dlp_ejs-0.8.0" in header and "JS runtimes: deno-" in header, (command, header[:600])
         deno = header.split("JS runtimes: deno-", 1)[1].split()[0].strip(",")
         assert tuple(int(x) for x in deno.split(".")[:3]) >= (2, 9, 8), deno
+
+
+def test_the_sandbox_renders_3d_with_blender_headless(tmp_path):
+    """1 December, Richard: Blender for 3D work. Blender 4.5 LTS, a frame rendered in the background on the CPU."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("blender"):
+        pytest.skip("Blender is installed in the sandbox image")
+    out = subprocess.run(["blender", "-b", "--version"], capture_output=True, text=True, timeout=120)
+    assert "Blender 4.5.17" in out.stdout
+    script = tmp_path / "cube.py"
+    script.write_text("import bpy\ns = bpy.context.scene\ns.render.engine = 'CYCLES'\ns.cycles.samples = 4\n"
+                      "s.render.resolution_x, s.render.resolution_y = 160, 120\n"
+                      f"s.render.filepath = {str(tmp_path / 'cube.png')!r}\nbpy.ops.render.render(write_still=True)\n")
+    done = subprocess.run(["blender", "-b", "-noaudio", "-P", str(script)], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0 and (tmp_path / "cube.png").stat().st_size > 1000, done.stdout[-500:]
+
+
+def test_the_rules_name_jai_compare_and_blender():
+    assert "jai-compare side REF MINE" in server.ENGINEERING_RULES and "Blender 4.5" in server.ENGINEERING_RULES

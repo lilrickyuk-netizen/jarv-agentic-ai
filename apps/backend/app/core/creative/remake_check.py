@@ -11,8 +11,8 @@ video came out nearly frame for frame the same as the version before, every list
 So, with no model involved, before such a mission can finish:
 
 1. Evidence. A brief that asks for previews and for frames compared (with the reference or the preview) must have
-   them in the workspace, written since the mission began: at least one preview video per scene the brief names,
-   besides the final video, and at least two frame images per scene.
+   them in the workspace, written since the mission began: at least one preview video (or jai-compare side sheet)
+   per scene the brief names, besides the final video, and at least two frame images per scene.
 2. Change. A video named as a new version of an earlier one (name-v2 replacing name) is compared with it in the
    sandbox, frame by frame, 4 times a second (render facts "compared"). It must not be nearly the same as the earlier
    version, and every requirement that names moments or stretches of the video ("about 0-11 s", "at ~23 s") must
@@ -100,7 +100,10 @@ def findings(mission: str, requirements: Iterable[Dict[str, Any]], facts: Dict[s
     if asks_for_evidence(mission) and root is not None and since is not None and root.is_dir():
         n = scenes(mission)
         made = written_since(root, since, final)
-        previews, frames = made["videos"], made["images"]
+        # A jai-compare side sheet (the reference beside the scene as built, at the same seconds) is a compared
+        # preview too: a scene drawn as a page is looked at that way, without a preview video (1 December).
+        sides = [p for p in made["images"] if Path(p).name.startswith("side_") and "compare" in Path(p).parent.name]
+        previews, frames = made["videos"] + sides, made["images"]
         if len(previews) < n or len(frames) < 2 * n:
             out.append(
                 f"Remake evidence missing: the brief asks for a preview of each of its {n} scenes and frames of the "

@@ -1359,7 +1359,8 @@ class ToolRuntime:
         if not (check or render_jobs.is_render(command, where)):
             await self._record("start_render", inputs, False, "refused: not a render command")
             return {"error": ("start_render runs one render or long check, judged by what it runs: ffmpeg, npx "
-                              "remotion render, npx hyperframes render, Python that calls OpenMontage's "
+                              "remotion render, npx hyperframes render, jai-compare render, blender -b with -a, -f or -P, Python "
+                              "that calls OpenMontage's "
                               "VideoCompose (in its -c code or in the script it runs, whatever the script is "
                               "called), or HyperFrames' lint, validate, check or snapshot. No cd, &&, ; or pipes: "
                               "give the folder it runs from as cwd. Run anything else in your terminal.")}

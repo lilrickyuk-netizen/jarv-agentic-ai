@@ -79,6 +79,25 @@ SPECIALIST_CHECK = (" Judge only this mission's requirements by opening the deli
 SPECIALIST_CHECK_STEPS, SPECIALIST_CHECK_COST = 20, 0.5
 # The round after a video's finished render: put it where the brief says and report (render_jobs.facts_brief).
 FINAL_VIDEO_STEPS = 14  # copy, one contact sheet, one look, the report
+# 1 December (Richard): a remake is made scene by scene, each looked at beside the reference at the same seconds and
+# fixed until it matches (how carry-01 came out right), with one tool for the looking: jai-compare.
+REMAKE_STEPS = (
+    "When the brief asks you to copy or remake a reference video, work in this order with jai-compare (run it in "
+    "your terminal; each sheet it writes is under .jai/work/compare/ and you open it to look): 1. Split it: "
+    "`jai-compare crop REF` gives the picture inside a screen recording (check it on a measure sheet), then "
+    "`jai-compare scenes REF --crop C` gives its scenes; make one scene at a time. 2. Measure the scene before "
+    "building it: `jai-compare measure REF --from A --to B --every 0.5 --crop C` (a grid every 100 px), and note "
+    "where things are, how big, and what happens at which second. 3. Build the scene, then `jai-compare side REF "
+    "<your scene: a short preview video or your page> --at <6 to 8 seconds across the scene> --crop C` (--offset A "
+    "when yours starts at the scene's start), open the sheet, fix every difference (positions, sizes, poses, "
+    "layering, timing, text) and look again; repeat until each pair matches. This is where the work is: cheap "
+    "stills, never a full render. 4. Render the full video once with start_render, then one last side sheet "
+    "across it. A reference drawn in flat shapes or stick figures may be drawn the same way in code: one HTML page "
+    "that draws a frame with window.render(t) on its canvas and sets window.ready = true when its fonts and images "
+    "are loaded, compared as a page and rendered with `jai-compare render page.html out.mp4 --to <seconds> --fps "
+    "60` through start_render. Copy its format, style and timing, never its characters' names or exact lines. "
+    "Blender 4.5 is installed for 3D scenes and characters (blender -b, Cycles on the CPU, EEVEE or Workbench): "
+    "render with start_render (blender -b scene.blend -a, or blender -b -P build.py with the script rendering).")
 FINAL_VIDEO_COST = 1.0
 # Where the brief asks the video to be saved ("Save it as runner-ep02-gold.mp4 ...").
 _SAVE_AS = re.compile(r"\bsave (?:it|the video|the final video|this)?\s*(?:as|to)\s+[`\"']?([\w./ -]*?[\w.-]+\."
@@ -176,9 +195,10 @@ def studio_goal() -> str:
             "identifiable person in a misleading way, and save each clip's source page and licence in the project "
             "(sources.json beside the render). Illustrations and drawn scenes come from JAI's generate_image tool "
             "(FLUX on Richard's GPU, free): one image per scene, opened and remade if it misses the scene or the "
-            "colours; never draw them with code (a studio kit's figures, below, are the one exception: the kit "
-            "draws them). When the brief names a reference video, study it with "
-            "OpenMontage's video_analyzer and match its pacing, hook, structure and look. For speech, transcribe "
+            "colours; never draw them with code (a studio kit's figures, below, and a remake of a drawn reference, "
+            "below, are the exceptions). When the brief names a reference video, study it with "
+            "OpenMontage's video_analyzer and match its pacing, hook, structure and look. "
+            + REMAKE_STEPS + " " "For speech, transcribe "
             "with OpenMontage's transcriber (word timestamps) and time the captions to its words. "
             "Renders run without AI: start every full or final render (VideoCompose render, npx "
             "remotion render, npx hyperframes render, an ffmpeg encode of the whole video) with JAI's start_render "

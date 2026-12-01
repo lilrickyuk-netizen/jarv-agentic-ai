@@ -1095,3 +1095,26 @@ def test_a_video_meant_to_be_silent_is_finished_silent():
     assert "LAST ROUND" in brief and "ITS SOUND IS SILENT" not in brief
     assert "SILENT (loudest -91.0 dB, average -91.0 dB) — the brief's video may be silent" in brief
     assert not render_jobs.passes(silent) and "ITS SOUND IS SILENT" in render_jobs.facts_brief(silent)
+
+
+
+def test_blender_in_the_background_and_a_drawn_pages_render_are_render_commands():
+    # 1 December (Richard): Blender for 3D work, and a remake drawn as a page rendered by jai-compare
+    for ok in ("blender -b scene.blend -a", "blender --background scene.blend -o //frames/f_#### -F PNG -a",
+               "/opt/blender/blender -b -P build_scene.py", "blender -b scene.blend -f 12",
+               "jai-compare render page.html carry-01.mp4 --to 31.9 --fps 60"):
+        assert render_jobs.is_render(ok), ok
+    for refused in ("blender scene.blend", "blender -b scene.blend", "blender -b -a scene.blend && rm -rf /",
+                    "jai-compare side ref.mp4 page.html --at 1 2", "blender -b scene.blend -a; echo done"):
+        assert not render_jobs.is_render(refused), refused
+
+
+def test_the_studio_remakes_a_reference_scene_by_scene_with_jai_compare():
+    from app.core.command import mission_org
+
+    goal = mission_org.studio_goal()
+    assert mission_org.REMAKE_STEPS in goal
+    for step in ("jai-compare crop REF", "jai-compare scenes REF", "jai-compare measure REF",
+                 "jai-compare side REF", "Render the full video once", "jai-compare render page.html",
+                 "never its characters' names or exact lines", "Blender 4.5"):
+        assert step in mission_org.REMAKE_STEPS, step

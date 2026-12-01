@@ -26,7 +26,7 @@ def test_the_studio_is_told_the_kits_the_character_route_and_the_review():
         assert step in CHARACTER_KITS, step
     assert "never by generate_image" in CHARACTER_KITS and "original script" in CHARACTER_KITS
     assert "REVIEW, for every studio video before its final render" in CHARACTER_KITS
-    assert "a studio kit's figures, below, are the one exception" in studio_goal()
+    assert "a studio kit's figures, below, and a remake of a drawn reference, below, are the exceptions" in studio_goal()
 
 
 def test_the_studio_package_carries_the_kits_and_asks_for_the_review():

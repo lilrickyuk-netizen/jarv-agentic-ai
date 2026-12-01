@@ -95,3 +95,20 @@ def test_the_card_never_says_done_and_checked_over_unconfirmed_requirements():
     assert said["status"] == "Done, not all confirmed: 26 of 26 requirements unchecked" and said["confidence"] == "Low"
     done = result_card.facts({"success": True, "requirements": [{"id": "R1", "status": "done"}]})
     assert done["status"] == "Done and checked"
+
+
+def test_a_scene_drawn_as_a_page_counts_its_jai_compare_side_sheets_as_its_compared_preview(tmp_path):
+    # 1 December: a remake drawn as a page is looked at beside the reference with jai-compare side, no preview video
+    started = time.time() - 600
+    for scene in (1, 2, 3):
+        _write(tmp_path / ".jai" / "work" / "compare" / f"measure_ref_{scene}.png")
+        _write(tmp_path / ".jai" / "work" / "compare" / f"side_scene{scene}_0.50-10.50.png")
+    final = _write(tmp_path / "carry-01-v2.mp4")
+    assert remake_check.findings(BRIEF, [], {"output": str(final)}, tmp_path, started) == []
+    # an image merely named side_ elsewhere is not a compare sheet
+    other = tmp_path / "other"
+    for scene in (1, 2, 3):
+        _write(other / "frames" / f"side_{scene}.png")
+        _write(other / "frames" / f"x_{scene}.png")
+    found = remake_check.findings(BRIEF, [], {"output": str(final)}, other, started)
+    assert found and "made 0 preview video(s)" in found[0]

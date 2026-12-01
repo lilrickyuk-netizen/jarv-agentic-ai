@@ -362,7 +362,8 @@ WORKSPACE_TOOLS: Dict[str, ToolSpec] = {
                  "seed": {"type": "integer"}, "settings": {"type": "object"}}, ["model", "prompt"]), "workspace"),
     "start_render": ToolSpec("start_render", "Render a finished video, or run a long check, with no AI cost and "
                              "no time limit: give the command (OpenMontage's VideoCompose run with its Python, npx "
-                             "remotion render, npx hyperframes render from the composition's folder, ffmpeg, or "
+                             "remotion render, npx hyperframes render from the composition's folder, ffmpeg, "
+                             "jai-compare render for a drawn page, blender -b with -a, -f or -P, or "
                              "HyperFrames' "
                              "lint, validate, check or snapshot: one command, no cd, && or ;), the folder it runs "
                              "from (cwd: this workspace, or /opt/openmontage for OpenMontage's Python) and, for a "

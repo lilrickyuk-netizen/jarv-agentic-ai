@@ -254,12 +254,34 @@ RUN printf '#!/bin/sh\nexec /opt/openmontage/.venv/bin/python /opt/jai-studio/pu
     && chmod 644 /etc/profile.d/jai-puppet.sh \
     && jai-puppet tags | grep -q head_in_hands
 
+# Blender 4.5 LTS (GPL), Blender's own Linux build at a pinned version and checksum (1 December 2026: Richard asked
+# for it, so JAI can make 3D scenes and characters). It runs headless here: `blender -b` with Cycles on the CPU,
+# EEVEE and Workbench through Mesa's software OpenGL; this container has no GPU, so a Blender render never shares
+# Richard's card with the image generator. Renders go through start_render like any other render.
+ARG BLENDER_VERSION=4.5.17
+ARG BLENDER_SHA256=b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xz-utils libx11-6 libxi6 libxrender1 libxfixes3 libxxf86vm1 libxkbcommon0 libsm6 libice6 libvulkan1 \
+        libegl1 libgl1-mesa-dri libegl-mesa0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL --retry 5 --retry-all-errors -o /tmp/blender.tar.xz \
+        "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+    && echo "${BLENDER_SHA256}  /tmp/blender.tar.xz" | sha256sum -c - \
+    && mkdir -p /opt/blender && tar -xJf /tmp/blender.tar.xz -C /opt/blender --strip-components=1 \
+    && rm /tmp/blender.tar.xz && ln -s /opt/blender/blender /usr/local/bin/blender \
+    && blender -b --version | grep -q "Blender ${BLENDER_VERSION}"
+
 WORKDIR /jai
 COPY app ./app
 COPY tests ./tests
 # jai-check: checks the way an agent should see them (failures only, passing runs cached while nothing changed).
 RUN printf '#!/bin/sh\nexec python3 /jai/app/jai_check.py "$@"\n' > /usr/local/bin/jai-check \
     && chmod 755 /usr/local/bin/jai-check && chmod -R a+rX /jai/app
+# jai-compare: a reference video beside your own version at the same seconds (scenes, measuring grid, side by side,
+# and the frames of a drawn page encoded to MP4). It uses OpenMontage's Python, which has Playwright.
+RUN printf '#!/bin/sh\nexec /opt/openmontage/.venv/bin/python /jai/app/jai_compare.py "$@"\n' \
+        > /usr/local/bin/jai-compare && chmod 755 /usr/local/bin/jai-compare \
+    && jai-compare --help | grep -q "side"
 EXPOSE 8010
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8010/health || exit 1

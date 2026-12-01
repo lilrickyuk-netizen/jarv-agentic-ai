@@ -47,7 +47,15 @@ _RENDERERS = (
     re.compile(r"^(?:\S*/)?ffmpeg\b"),
     re.compile(r"^npx\s+(?:--yes\s+|-y\s+)?remotion\s+render\b"),
     re.compile(r"^npx\s+(?:--yes\s+|-y\s+)?hyperframes\s+render\b"),
+    # 1 December (Richard): a drawn page's frames encoded by jai-compare, the way a remake of a drawn reference is
+    # rendered, and Blender rendering in the background (judged by _blender_render below).
+    re.compile(r"^jai-compare\s+render\b"),
 )
+# Blender in the background (-b or --background) that renders: an animation or frames (-a, -f, --render-anim,
+# --render-frame) or a Python script (-P, --python) that builds the scene and renders it.
+_BLENDER = re.compile(r"^(?:\S*/)?blender\b")
+_BLENDER_BACKGROUND = re.compile(r"(?:^|\s)(?:-b|--background)(?:\s|$)")
+_BLENDER_RENDERS = re.compile(r"(?:^|\s)(?:-a|-f|--render-anim|--render-frame|-P|--python)(?:\s|$)")
 # OpenMontage's render routes run with its Python are judged by what the Python runs (python_runs), never by a file
 # name (25 November: render_clip.py, videocompose_render_.py and render_all.py were refused and VideoCompose_render_.py
 # accepted, because the old pattern matched "VideoCompose" anywhere in the command): a VideoCompose call.
@@ -143,14 +151,17 @@ def python_runs(command: str, cwd: str = "") -> Optional[str]:
 
 def is_render(command: str, cwd: str = "") -> bool:
     """True when the command is one render (no chain, pipe, redirection or substitution), judged by what it runs:
-    ffmpeg, npx remotion render, npx hyperframes render, or Python that makes a VideoCompose call (in its -c code or
-    in the script it runs, whatever the script is called)."""
+    ffmpeg, npx remotion render, npx hyperframes render, jai-compare render (a drawn page's frames), Blender in the
+    background rendering frames or running a script, or Python that makes a VideoCompose call (in its -c code or in
+    the script it runs, whatever the script is called)."""
     command = (command or "").strip()
     if not command or chained(command):
         return False
     runs = python_runs(command, cwd)
     if runs is not None:
         return bool(_PY_RENDER.search(runs))
+    if _BLENDER.search(command):
+        return bool(_BLENDER_BACKGROUND.search(command) and _BLENDER_RENDERS.search(command))
     return any(r.search(command) for r in _RENDERERS)
 
 
