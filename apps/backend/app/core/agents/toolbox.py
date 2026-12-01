@@ -335,6 +335,24 @@ WORKSPACE_TOOLS: Dict[str, ToolSpec] = {
                              "up to 5 minutes). Nothing else on the computer can be touched with it.",
                              _schema({"action": {"type": "string", "enum": ["status", "restart", "pitr_rehearsal"]},
                                       "service": {"type": "string"}}, ["action"]), "workspace"),
+    "make_video_clip": ToolSpec(
+        "make_video_clip", "Make a short video clip on JAI's own GPU with WanGP (open video models; free, no API "
+        "cost; its clips may be published and sold) and save it in the workspace (assets/videos/ by default), recorded "
+        "in ASSET_LICENCES.md. model: a WanGP model id. On the 6 GB card start with ti2v_2_2 (Wan 2.2 5B: text, or a "
+        "start image to animate, up to 720p), t2v_1.3B (Wan 2.1 1.3B, the lightest, 480p), vace_1.3B (guided by "
+        "references), infinitetalk or longcat_avatar_v1_6 (a person speaking, from a photo in image and a voice in "
+        "audio); any other WanGP model may be named. prompt: what happens, the look, the camera. seconds: the length "
+        "(a few seconds per clip; longer ones are made in pieces). resolution: e.g. 832x480 or 1280x704. image: a "
+        "start image or the speaker's photo in this workspace; audio: the voice or song that drives a talking clip. "
+        "upscale and scale: a WanGP upscaler (flashvsr, lanczos) and its factor, for a sharper clip from a smaller "
+        "render. settings: further WanGP settings. Renders take many minutes and run with no AI: JAI returns the job "
+        "id at once, then end your turn; the mission comes back to you with the clip's facts. One clip or render at "
+        "a time per mission. A clip is material for the video: the finished video is still rendered through "
+        "start_render. Never make a real person's likeness except Richard's own, from his own photo.",
+        _schema({"model": {"type": "string"}, "prompt": {"type": "string"}, "path": _PATH_PROP,
+                 "seconds": {"type": "number"}, "resolution": {"type": "string"}, "image": {"type": "string"},
+                 "audio": {"type": "string"}, "upscale": {"type": "string"}, "scale": {"type": "number"},
+                 "seed": {"type": "integer"}, "settings": {"type": "object"}}, ["model", "prompt"]), "workspace"),
     "start_render": ToolSpec("start_render", "Render a finished video, or run a long check, with no AI cost and "
                              "no time limit: give the command (OpenMontage's VideoCompose run with its Python, npx "
                              "remotion render, npx hyperframes render from the composition's folder, ffmpeg, or "
@@ -508,7 +526,7 @@ WORKSPACE_TOOLS.update({
                                             ["memory_id"]), "workspace"),
 })
 
-_FILESYSTEM_TOOLS = {"generate_image", "make_voiceover", "make_video", "list_files", "read_file", "search_files", "scan_workspace", "write_file", "write_spreadsheet", "tidy_spreadsheet", "check_spreadsheet", "fill_contacts", "import_chains",
+_FILESYSTEM_TOOLS = {"generate_image", "make_voiceover", "make_video", "make_video_clip", "list_files", "read_file", "search_files", "scan_workspace", "write_file", "write_spreadsheet", "tidy_spreadsheet", "check_spreadsheet", "fill_contacts", "import_chains",
                      "run_command", "git_status", "git_diff", "git_log", "edit_file", "create_folder",
                      "move_file", "copy_file", "delete_file_with_boundary", "get_file_metadata",
                      "detect_workspace_type", "detect_stack", "detect_commands", "find_missing_files",
@@ -792,13 +810,15 @@ class AgentToolbox:
         rt = self.runtime
         if name in workspace_ops.HANDLERS:
             return await workspace_ops.HANDLERS[name](self, args)
-        if name in ("generate_image", "make_voiceover", "make_video") and not str(args.get("path") or "").strip():
+        if name in ("generate_image", "make_voiceover", "make_video", "make_video_clip") and \
+                not str(args.get("path") or "").strip():
             from app.core.creative import images
 
             stem = images.default_path(str(args.get("prompt") or args.get("brief") or args.get("text") or ""))
+            video = stem.replace("assets/images/", "assets/videos/")[:-4] + ".mp4"
             args = {**args, "path": {"generate_image": stem,
                                      "make_voiceover": stem.replace("assets/images/", "assets/audio/")[:-4] + ".wav",
-                                     "make_video": stem.replace("assets/images/", "assets/videos/")[:-4] + ".mp4"}[name]}
+                                     "make_video": video, "make_video_clip": video}[name]}
         if name == "social_draft":
             media = []
             for item in args.get("media") or []:
@@ -856,6 +876,27 @@ class AgentToolbox:
                                            str(args.get("footage") or "auto"),
                                            licence_file=self._resolve_host("ASSET_LICENCES.md")[0],
                                            shown_as=str(args["path"]))
+            if name == "make_video_clip":
+                found = {}
+                for key in ("image", "audio"):
+                    if str(args.get(key) or "").strip():
+                        found[key], refusal = self._resolve_host(str(args[key]))
+                        if refusal:
+                            return {"success": False, "blocked": True, "reason": refusal}
+
+                def number(key, kind):
+                    try:
+                        return kind(args[key]) if args.get(key) not in (None, "") else None
+                    except (TypeError, ValueError):
+                        return None
+                return await rt.make_video_clip(
+                    host, str(args.get("model") or ""), str(args.get("prompt") or ""), seconds=number("seconds", float),
+                    resolution=str(args.get("resolution") or "").strip() or None, image_host=found.get("image"),
+                    audio_host=found.get("audio"), upscale=str(args.get("upscale") or "").strip() or None,
+                    scale=number("scale", float), seed=number("seed", int),
+                    settings=args.get("settings") if isinstance(args.get("settings"), dict) else None,
+                    root_host=self.root_host, licence_file=self._resolve_host("ASSET_LICENCES.md")[0],
+                    shown_as=str(args["path"]))
             if name == "generate_image":
                 from app.core.creative import images
 

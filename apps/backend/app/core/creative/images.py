@@ -218,6 +218,12 @@ async def generate(prompt: str, width: int = 1024, height: int = 1024, seed: Opt
     if len(prompt) < 3:
         raise ImageUnavailable("Say what the image should show.")
     seed = int(seed if seed is not None else random.randint(1, 2**31 - 1))
+    from app.core.creative import video_clips
+
+    holder = await video_clips.busy_with()
+    if holder:  # the 6 GB card is making a video clip (30 November): the image would not fit beside it
+        raise ImageUnavailable(f"JAI's GPU is making a video clip (mission {holder[:8]}); images wait until it has "
+                               "finished, which can take many minutes.")
     started = time.monotonic()
     own = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))

@@ -243,7 +243,10 @@ CHARACTER_KITS = (
 # The sandbox has Hyperframes and its voice (Kokoro through kokoro-onnx, HYPERFRAMES_PYTHON) built in.
 VIDEO_TOOLS_READY = (" Hyperframes and its voice (npx hyperframes tts) are already installed in this sandbox, with "
                      "the voice models kept between runs: use them as they are, without installing them again. "
-                     "Where the brief has a VOICE rule, the narration follows it instead.")
+                     "Where the brief has a VOICE rule, the narration follows it instead. Video clips from open "
+                     "models on JAI's own GPU (WanGP: text to video, a still animated from a start image, a person "
+                     "speaking from a photo and a voice) come from make_video_clip, with no AI while they render; "
+                     "a clip is material for the video, rendered at the end through start_render.")
 _REFRESH_FACTS = re.compile(r"\b(refresh|re-?read|update)\b[^.]{0,40}\b(product|site|website)\b", re.IGNORECASE)
 
 

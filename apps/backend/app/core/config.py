@@ -318,6 +318,9 @@ class Settings(BaseSettings):
     # Wave 4a, images: JAI's ComfyUI with FLUX.1-schnell on the NVIDIA GPU (the "images" compose profile). Empty turns
     # image generation off.
     COMFYUI_URL: str = "http://comfyui:8188"
+    # Video clips (30 November 2026): JAI's WanGP service on the NVIDIA GPU (the "clips" compose profile, created by the
+    # installer and started only for a clip). Empty turns video clips off.
+    WANGP_URL: str = "http://wangp:8790"
     # Wave 4b-d: JAI's video maker (MoneyPrinterTurbo, the "content" profile), its natural voice for voiceovers
     # (Chatterbox), and Postiz for social drafts (the "social" profile; POSTIZ_API_KEY from Postiz's Settings >
     # Public API once Richard has created his account and connected his channels). Empty turns each off.

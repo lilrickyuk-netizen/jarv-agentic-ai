@@ -298,6 +298,11 @@ async def cancel(task: Any, client: Optional[httpx.AsyncClient] = None) -> List[
     record (the caller saves it). Returns the job ids the sandbox stopped."""
     from app.core.redis import get_redis
 
+    current = rendering(task.meta_data)
+    if current is not None and current.get("service") == "wangp":  # a video clip: stopped on WanGP, GPU given back
+        from app.core.creative import video_clips
+
+        await video_clips.cancel(current, client)
     owned = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
     try:
@@ -394,14 +399,19 @@ async def check_once(client: Optional[httpx.AsyncClient] = None) -> Dict[str, An
                 if task is None or job is None or lifecycle.normalise(task.status) in lifecycle.TERMINAL:
                     await redis.srem(ACTIVE_KEY, raw)
                     continue
-                try:
-                    answer = await client.get(f"{_sandbox()}/renders/{job['job_id']}", headers=_headers())
-                    view = answer.json() if answer.status_code == 200 else (
-                        {"status": "failed", "facts": {"error": "The sandbox no longer knows this render (it was "
-                                                                "restarted while it rendered)."}}
-                        if answer.status_code == 404 else None)
-                except (httpx.HTTPError, ValueError):
-                    view = None  # the sandbox did not answer this time: asked again in 30 seconds
+                if job.get("service") == "wangp":  # a video clip on the GPU (creative/video_clips, 30 November)
+                    from app.core.creative import video_clips
+
+                    view = await video_clips.view(job, client)
+                else:
+                    try:
+                        answer = await client.get(f"{_sandbox()}/renders/{job['job_id']}", headers=_headers())
+                        view = answer.json() if answer.status_code == 200 else (
+                            {"status": "failed", "facts": {"error": "The sandbox no longer knows this render (it was "
+                                                                    "restarted while it rendered)."}}
+                            if answer.status_code == 404 else None)
+                    except (httpx.HTTPError, ValueError):
+                        view = None  # the sandbox did not answer this time: asked again in 30 seconds
                 if view is None:
                     continue
                 if view.get("status") in ("queued", "running"):
@@ -425,6 +435,7 @@ async def check_once(client: Optional[httpx.AsyncClient] = None) -> Dict[str, An
                 # mission 5670069a: "Render failed · exit 0" over a Node warning and a file written elsewhere).
                 check = job.get("kind") == "check" or facts.get("kind") == "check"
                 batch = facts.get("kind") == "batch" or job.get("kind") == "batch"
+                clip = job.get("kind") == "clip"
                 if batch:  # each clip by the same rule: exit 0 and a video ffprobe read is finished
                     steps = list(facts.get("steps") or [])
                     for step in steps:
@@ -450,6 +461,13 @@ async def check_once(client: Optional[httpx.AsyncClient] = None) -> Dict[str, An
                                                                == "finished" else "timed out" if s.get("timed_out")
                                                                else f"failed (exit {s.get('exit_code')})")
                                     for s in facts.get("steps") or [])[:1500], severity="info" if ok else "warning")
+                elif clip:
+                    _feed(db, task, "Video clip " + ("finished" if ok else "failed"),
+                          (f"{facts.get('output')}: {facts.get('width')}x{facts.get('height')}, "
+                           f"{facts.get('duration_seconds')} s, made with {facts.get('engine')} "
+                           f"({facts.get('model_type')}) in {facts.get('seconds')} s" if ok else
+                           str(facts.get("error") or "") + " | " + " | ".join((facts.get("log_tail") or [])[-3:]))[:900],
+                          severity="info" if ok else "warning")
                 else:
                     _feed(db, task, ("Check" if check else "Render") + (
                                          " finished" if ok else " timed out" if facts.get("timed_out") else " failed"),
@@ -525,6 +543,8 @@ def facts_brief(facts: Optional[Dict[str, Any]], silence_ok: bool = False) -> st
     if not facts:
         return ""
     ok = facts.get("status") == "finished"
+    if facts.get("kind") == "clip":
+        return clip_brief(facts)
     if facts.get("kind") == "batch":
         steps = list(facts.get("steps") or [])
         lines = [f"THE {len(steps)} RENDERS YOU STARTED HAVE ENDED (job {facts.get('job_id')}, run in order; no AI "
@@ -608,6 +628,22 @@ def facts_brief(facts: Optional[Dict[str, Any]], silence_ok: bool = False) -> st
     return "\n".join(lines)
 
 
+def clip_brief(facts: Dict[str, Any]) -> str:
+    """A video clip's facts for the maker's next round: a clip is material for the video, never the final video."""
+    if facts.get("status") == "finished":
+        return (f"THE VIDEO CLIP YOU STARTED HAS FINISHED (job {facts.get('job_id')}; {facts.get('engine')}, model "
+                f"{facts.get('model_type')}; no AI was used while it rendered, {facts.get('seconds')} s): "
+                f"{facts.get('output')}, {facts.get('width')}x{facts.get('height')}, {facts.get('duration_seconds')} s, "
+                f"{int(facts.get('size_bytes') or 0) / 1_000_000:.1f} MB. Look at it (a few frames with ffmpeg), then "
+                "carry on making the video with it. It is material for the video, not the finished video: the "
+                "video's own render comes after, through start_render.")
+    return ("THE VIDEO CLIP YOU STARTED DID NOT FINISH (job " + str(facts.get("job_id")) + f", model "
+            f"{facts.get('model_type')}): {facts.get('error') or facts.get('status')}.\n- the last lines of its log:\n"
+            + "\n".join(f"    {line}" for line in (facts.get("log_tail") or [])[-20:])
+            + "\nFix the cause (a lighter model, a lower resolution or fewer seconds when the card ran out of "
+              "memory) and start it again with make_video_clip, or carry on without it and say so in your report.")
+
+
 def readable(facts: Optional[Dict[str, Any]]) -> bool:
     """ffprobe read a video from the render's output: it exists, with a video stream and a length."""
     facts = facts or {}
@@ -628,6 +664,8 @@ def passes(facts: Optional[Dict[str, Any]], silence_ok: bool = False) -> bool:
     """A finished render whose file is a real video: it exists, has a size, a video stream, a length, and sound
     unless the brief's video may be silent (silence_ok, from wants_sound)."""
     facts = facts or {}
+    if facts.get("kind") == "clip":  # a clip is material for the video, never the finished video (30 November)
+        return False
     return bool(facts.get("status") == "finished" and facts.get("output_exists") and int(facts.get("size_bytes") or 0)
                 and "video" in (facts.get("streams") or []) and float(facts.get("duration_seconds") or 0) > 0
                 and (silence_ok or not facts.get("silent")))  # 26 November: silent only when the brief allows

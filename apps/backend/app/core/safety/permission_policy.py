@@ -116,6 +116,8 @@ TOOL_POLICIES: Dict[str, ToolPolicy] = {p.tool_id: p for p in [
     # MYCO's dev stack only (never JAI's own services): restarts for persistence tests and the PITR rehearsal.
     ToolPolicy("dev_services", "execute", RISK_MEDIUM, 3),
     ToolPolicy("start_render", "execute", RISK_MEDIUM, 3),
+    # A video clip on the GPU (WanGP), saved in the workspace; the mission pauses on it like a render.
+    ToolPolicy("make_video_clip", "write", RISK_MEDIUM, 3, workspace_scope_required=True),
     # Wave 5: Serena's language servers answer questions about the workspace's code (read-only).
     ToolPolicy("code_overview", "read", RISK_LOW, 1),
     ToolPolicy("code_find_symbol", "read", RISK_LOW, 1),

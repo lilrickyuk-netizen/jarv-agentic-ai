@@ -298,6 +298,38 @@ services:
               capabilities: [gpu]
     restart: unless-stopped
 
+  # Video clips (30 November 2026): WanGP (deepbeepmeep/Wan2GP, WanGP Community License 2.0: free for private and
+  # internal use, its videos usable for any lawful purpose) on the NVIDIA GPU behind JAI's small API
+  # (services/wangp/server.py): text-to-video, image-to-video and talking clips from a photo and a voice. Created by the
+  # installer, never started by compose: the backend starts it for a clip (switching the image generator and the
+  # natural voice off, as they share the 6 GB card) and stops it when the clip is collected. The backend and worker
+  # reach it on jarv-gpu; jarv-wangp gives it the internet only to download each model once, into wangp_models.
+  wangp:
+    profiles: ["clips"]
+    build:
+      context: ./services/wangp
+      dockerfile: Dockerfile
+    container_name: jarv-wangp
+    environment:
+      WANGP_PROFILE: ${WANGP_PROFILE:-4}
+      WANGP_ATTENTION: ${WANGP_ATTENTION:-sdpa}
+    volumes:
+      - wangp_models:/opt/wangp/ckpts
+      - wangp_data:/data
+    networks:
+      - jarv-gpu
+      - jarv-wangp
+    mem_limit: ${WANGP_MEMORY:-11g}
+    shm_size: 2g
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: "no"
+
   # Wave 4b, videos: MoneyPrinterTurbo (open source, MIT) behind JAI's small render API. JAI writes and narrates;
   # it gathers footage (JAI's images, or Pexels with PEXELS_API_KEY in .env), times subtitles and renders. It never
   # calls an AI provider. On JAI's research network (it needs the internet only for Pexels).
@@ -977,6 +1009,10 @@ volumes:
     name: jai_voice_refs
   comfyui_models:
     name: jai_comfyui_models
+  wangp_models:
+    name: jai_wangp_models
+  wangp_data:
+    name: jai_wangp_data
   postiz_config:
     driver: local
   postiz_uploads:
@@ -1027,6 +1063,8 @@ networks:
   jarv-gpu:
     driver: bridge
     internal: true
+  jarv-wangp:
+    driver: bridge
   # JAI's code understanding (Wave 5): the backend, the worker and Serena (which may fetch language servers).
   jarv-code:
     driver: bridge

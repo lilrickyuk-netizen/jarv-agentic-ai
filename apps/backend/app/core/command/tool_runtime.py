@@ -76,6 +76,7 @@ _TOOL_AUTHORITY = {
     "dev_services": 3,
     # A render handed to the sandbox with no AI (creative/render_jobs): running a command, so build-and-test work.
     "start_render": 3,
+    "make_video_clip": 3,
     "code_overview": 1, "code_find_symbol": 1, "code_references": 1, "code_implementations": 1,
     "code_diagnostics": 1,
     "read_document": 1, "use_browser": 2, "knowledge_graph_search": 1, "knowledge_graph_add": 1,
@@ -1275,6 +1276,55 @@ class ToolRuntime:
                            else f"refused: render {out.get('job_id')} is already {out.get('status')}"
                            if out.get("already") else "refused: the same render again, nothing changed"
                            if out.get("same_again") else str(out.get("error"))[:200])
+        return out
+
+    async def make_video_clip(self, host_path: str, model: str, prompt: str, *, seconds: Optional[float] = None,
+                              resolution: Optional[str] = None, image_host: Optional[str] = None,
+                              audio_host: Optional[str] = None, upscale: Optional[str] = None,
+                              scale: Optional[float] = None, seed: Optional[int] = None,
+                              settings: Optional[Dict[str, Any]] = None, root_host: Optional[str] = None,
+                              licence_file: Optional[str] = None, shown_as: Optional[str] = None) -> Dict[str, Any]:
+        """A video clip made on JAI's GPU by WanGP (creative/video_clips), saved at host_path in the workspace; the
+        mission pauses on it as on a render and comes back with its facts."""
+        import re
+
+        from app.core.creative import video_clips
+
+        inputs = {"path": host_path, "model": model, "prompt": (prompt or "")[:200], "seconds": seconds,
+                  "resolution": resolution, "image": image_host, "audio": audio_host, "upscale": upscale}
+        denied = await self._enforce("make_video_clip", path=host_path, content=prompt)
+        if denied:
+            return denied
+        model = (model or "").strip()
+        if not model or not re.fullmatch(r"[A-Za-z0-9_.-]{2,120}", model):
+            return {"success": False, "error": "make_video_clip needs a WanGP model id, for example "
+                                               + ", ".join(video_clips.SUGGESTED) + "."}
+        if not str(host_path).lower().endswith(".mp4"):
+            return {"success": False, "error": "The clip's path must end in .mp4."}
+        if resolution and not re.fullmatch(r"\d{3,4}x\d{3,4}", resolution):
+            return {"success": False, "error": "resolution is width x height, for example 1280x720 or 832x480."}
+        found = {}
+        for name, value in (("image", image_host), ("audio", audio_host)):
+            if value:
+                container = fs_inspector.host_to_container(value)
+                if container is None:
+                    return {"success": False, "error": f"The {name} must be a file in this workspace."}
+                found[name] = str(container)
+        out = await video_clips.start(task_id=self.task_id, host_root=root_host or "", output_host=host_path,
+                                      request={"model_type": model, "prompt": prompt, "resolution": resolution,
+                                               "seconds": seconds, "upscale": upscale, "scale": scale, "seed": seed,
+                                               "settings": dict(settings or {})},
+                                      image_container=found.get("image"), audio_container=found.get("audio"))
+        if out.get("success") and licence_file:
+            existing = fs_inspector.read_file(licence_file, max_bytes=400_000)
+            text = existing.data.get("content", "") if existing.accessible and existing.exists else (
+                "# Asset licences\n\nWhere every asset in this workspace came from and the terms it is used under.\n")
+            fs_inspector.write_file(licence_file, text + video_clips.licence_entry(shown_as or host_path, model, prompt),
+                                    overwrite=True)
+        await self._record("make_video_clip", inputs, bool(out.get("success")),
+                           f"clip {out.get('job_id')} {out.get('status')} ({model})" if out.get("success")
+                           else f"refused: clip {out.get('job_id')} is already {out.get('status')}"
+                           if out.get("already") else str(out.get("error"))[:200])
         return out
 
     async def _render_step(self, command: str, cwd: str, output: str,

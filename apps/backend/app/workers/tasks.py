@@ -329,9 +329,12 @@ def sales_send_due(self: Task) -> dict[str, Any]:
 def stop_idle_image_generator(self: Task) -> dict[str, Any]:
     """Stop ComfyUI when it has made no image for 10 minutes, so its memory goes back to the rest of JAI (Celery beat).
     18 November: it held 5.7 GB for 19 hours with nothing to make and the computer swapped until services died."""
-    from app.core.creative import images
+    from app.core.creative import images, video_clips
 
-    return run_async(images.stop_if_idle())
+    async def both():  # and the video-clip engine (WanGP) when no clip holds the GPU (30 November)
+        return {**await images.stop_if_idle(), "clip_engine": await video_clips.stop_if_idle()}
+
+    return run_async(both())
 
 
 @celery_app.task(name="check_renders", bind=True)

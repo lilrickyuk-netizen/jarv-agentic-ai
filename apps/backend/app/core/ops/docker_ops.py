@@ -41,11 +41,14 @@ OPTIONAL_SERVICES = frozenset({"voicebox", "prometheus", "grafana", "alertmanage
                                # Waves 2-6: each switched on by its own profile, and the heavy ones switched off by
                                # Richard from the Command Center to share the memory; JAI is not degraded by one off.
                                "voice", "chatterbox", "comfyui", "moneyprinter", "postiz", "temporal", "searxng",
-                               "crawl4ai", "serena", "docling", "browser", "knowledge", "promptfoo", "openhands"})
+                               "crawl4ai", "serena", "docling", "browser", "knowledge", "promptfoo", "openhands",
+                               "wangp"})
 # Services Richard switches on and off from the Command Center to share the computer's memory (Wave 6): heavy, and
 # JAI works without each of them (it says which one to switch on when a task needs it). Name -> what it is.
 SWITCHABLE = {
     "comfyui": ("Image generator", "FLUX.1-schnell on the GPU; about 7 GB of memory while it works"),
+    "wangp": ("Video-clip engine", "WanGP (Wan, LTX and talking-avatar video models) on the GPU; started for a clip "
+                                   "and stopped after it, up to 11 GB of memory while it works"),
     "chatterbox": ("Natural voice", "Chatterbox in George's voice; Kokoro speaks when it is off"),
     "moneyprinter": ("Video maker", "MoneyPrinterTurbo; up to 3 GB while rendering"),
     "docling": ("Document reader", "Docling for PDFs, Word, PowerPoint and scans; up to 3 GB"),
