@@ -243,6 +243,16 @@ async def start(*, task_id: Optional[UUID], container_root: str, host_root: str,
                               "files, or the command), or stop and say in your report why it cannot be rendered."
                               + (f" For a HyperFrames composition run {HYPERFRAMES_DIRECT}." if last.get("timed_out")
                                  else ""))}
+    # Blender renders on a GPU rented for them, never in the sandbox (1 December, Richard: "blender etc must use the
+    # rented gpu"): creative/blender_render.
+    if any(_BLENDER.search(str(s.get("command") or "")) for s in (steps or [])):
+        return {"success": False, "error": "A Blender render goes to the rented GPU on its own: start it with "
+                                           "start_render by itself, not in a list of renders."}
+    if _BLENDER.search(command or ""):
+        from app.core.creative import blender_render
+
+        return await blender_render.start(task_id=task_id, container_root=container_root, host_root=host_root,
+                                          command=command, cwd=cwd, output=output, client=client)
     job_id = f"render-{str(task_id)[:8]}-{uuid4().hex[:8]}"
     owned = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))

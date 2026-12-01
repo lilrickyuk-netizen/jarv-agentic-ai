@@ -177,8 +177,14 @@ def _body(job_id: str, request: Dict[str, Any], image_container: Optional[str],
     return {k: v for k, v in body.items() if v is not None}
 
 
+# what each rented engine is called on the card and in the render's facts
+ENGINES = {"wangp": ENGINE, "latentsync": "LatentSync 1.6 (ByteDance, Apache-2.0; weights OpenRAIL++)",
+           "blender": "Blender 4.5 LTS (GPL), Cycles on the GPU"}
+NAMES = {"wangp": "WanGP", "latentsync": "LatentSync", "blender": "Blender"}
+
+
 def _ended(job: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
-    return {"kind": "clip", "engine": ENGINE, "model_type": job.get("model_type"), "output": job.get("output"),
+    return {"kind": "clip", "engine": ENGINES.get(str(job.get("engine") or "wangp"), ENGINE), "model_type": job.get("model_type"), "output": job.get("output"),
             "error": state.get("error"), "log_tail": list(state.get("log_tail") or []), "seconds": state.get("seconds")}
 
 
@@ -252,11 +258,13 @@ async def _start_rented(task_id: UUID, host_root: str, output_host: str, request
            "request": {k: v for k, v in request.items() if v not in (None, "", {})},
            "image_container": image_container, "audio_container": audio_container, "engine": engine,
            "video_container": video_container,
-           "command": f"WanGP {request.get('model_type')} on a rented {rented['gpu']}", "output": output_host,
+           "command": (str(request.get("command_label") or "") or f"WanGP {request.get('model_type')}")
+           + f" on a rented {rented['gpu']}", "output": output_host,
            "outputs": [output_host], "renders": 1, "status": "queued", "step": "starting the rented GPU",
            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "host_root": host_root}
     await render_jobs._mark(task_id, job)
-    return {"success": True, "job_id": job_id, "status": "queued", "engine": ENGINE, "gpu": rented["gpu"],
+    return {"success": True, "job_id": job_id, "status": "queued", "engine": ENGINES.get(engine, ENGINE),
+            "gpu": rented["gpu"],
             "cost_per_hour": rented["cost_per_hour"],
             "next": ("The clip is on a GPU rented for it (" + rented["gpu"] + f", ${rented['cost_per_hour']}/hr), with "
                      "no AI while it renders; the first rented clip also installs the video engine and downloads its "
@@ -271,6 +279,7 @@ async def _view_rented(job: Dict[str, Any], client: httpx.AsyncClient) -> Option
     from app.core.creative import runpod_gpu
 
     pod_id = str(job.get("pod_id") or "")
+    name = NAMES.get(str(job.get("engine") or "wangp"), "WanGP")
     facts = _ended(job, {})
     facts.update(gpu=job.get("gpu"), cost_per_hour=job.get("cost_per_hour"))
 
@@ -294,7 +303,9 @@ async def _view_rented(job: Dict[str, Any], client: httpx.AsyncClient) -> Option
     if state.get("status") != "RUNNING":
         return {"status": "queued", "step": "starting the rented GPU"}
     base, headers = rented["base"], {"Authorization": f"Bearer {rented['token']}"}
-    installing = {"status": "queued", "step": "installing the video engine on the rented GPU (the first time only)"}
+    installing = {"status": "queued", "step": ("installing Blender on the rented GPU (the first time only)"
+                                               if job.get("engine") == "blender" else
+                                               "installing the video engine on the rented GPU (the first time only)")}
     try:
         answer = await client.get(f"{base}/jobs/{job['job_id']}", headers=headers, timeout=30.0)
     except httpx.HTTPError:
@@ -307,18 +318,23 @@ async def _view_rented(job: Dict[str, Any], client: httpx.AsyncClient) -> Option
             health = await client.get(f"{base}/health", headers=headers, timeout=30.0)
             ready = health.status_code == 200 and _json(health).get("status")
             if ready == "error":
-                return await fail(f"WanGP could not load on the rented GPU: {_json(health).get('error')}")
+                return await fail(f"{name} could not load on the rented GPU: {_json(health).get('error')}")
             if ready != "ok":
-                return {"status": "queued", "step": "loading WanGP on the rented GPU"}
-            body = _body(job["job_id"], dict(job.get("request") or {}), job.get("image_container"),
-                         job.get("audio_container"), job.get("video_container"))
+                return {"status": "queued", "step": f"loading {name} on the rented GPU"}
+            if job.get("engine") == "blender":
+                from app.core.creative import blender_render
+
+                body = blender_render.body(job)
+            else:
+                body = _body(job["job_id"], dict(job.get("request") or {}), job.get("image_container"),
+                             job.get("audio_container"), job.get("video_container"))
             sent = await client.post(f"{base}/jobs", headers=headers, json=body, timeout=90.0)
         except ClipUnavailable as exc:
             return await fail(str(exc))
         except httpx.HTTPError:
             return None
         if sent.status_code != 200:
-            return await fail(f"WanGP on the rented GPU refused the clip: {sent.status_code} {sent.text[:400]}")
+            return await fail(f"{name} on the rented GPU refused the job: {sent.status_code} {sent.text[:400]}")
         return {"status": "running", "step": "sent to the rented GPU"}
     if answer.status_code != 200:
         return installing

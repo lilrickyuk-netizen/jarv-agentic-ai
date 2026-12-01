@@ -234,7 +234,8 @@ ENGINEERING_RULES = (
     "Reference videos: `jai-compare` splits a reference into scenes, makes measuring sheets with a grid, and "
     "puts your version beside the reference at the same seconds (`jai-compare side REF MINE --at 1 4 6.5`, MINE a "
     "video, a folder of stills or a page that draws with window.render(t)); open the sheet it prints. Blender 4.5 "
-    "is installed (`blender -b`, Cycles on the CPU, EEVEE or Workbench) for 3D work. "
+    "is installed (`blender -b`) for building 3D scenes and quick low-resolution checks; its renders go through "
+    "start_render, which runs them on a rented GPU. "
     "Evidence: a requirement is done only when a command in this conversation shows it; report failures exactly. "
     "Only Richard can approve pushing, publishing, deploying, spending money and anything outside this workspace.")
 

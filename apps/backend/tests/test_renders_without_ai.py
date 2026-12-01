@@ -1116,5 +1116,5 @@ def test_the_studio_remakes_a_reference_scene_by_scene_with_jai_compare():
     assert mission_org.REMAKE_STEPS in goal
     for step in ("jai-compare crop REF", "jai-compare scenes REF", "jai-compare measure REF",
                  "jai-compare side REF", "Render the full video once", "jai-compare render page.html",
-                 "never its characters' names or exact lines", "Blender 4.5"):
+                 "never its characters' names or exact lines", "Blender 4.5", "rented GPU"):
         assert step in mission_org.REMAKE_STEPS, step

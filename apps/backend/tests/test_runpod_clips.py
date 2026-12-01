@@ -118,7 +118,7 @@ class RunPod:
         pod = self.pods.get(pod_id)
         if pod is None or self.engine == "down":
             return httpx.Response(502, text="Bad Gateway")
-        token = pod["env"].get("WANGP_TOKEN") or pod["env"].get("LATENTSYNC_TOKEN")
+        token = pod["env"].get("WANGP_TOKEN") or pod["env"].get("LATENTSYNC_TOKEN") or pod["env"].get("BLENDER_TOKEN")
         if request.headers.get("authorization") != f"Bearer {token}":
             self.unauthorised.append(path)
             return httpx.Response(401, json={"detail": "a token is needed"})
@@ -509,3 +509,104 @@ def test_the_lip_sync_gpu_runs_jais_own_server_and_never_insightfaces_models():
     code = runpod_gpu.LATENTSYNC_FILE.read_text()
     assert "processor.FaceDetector = FaceMeshDetector" in code
     assert "import insightface" not in code and "from insightface" not in code
+
+
+
+def _blender_project(tmp_path):
+    folder = tmp_path / "work" / "scene3d"
+    (folder / "textures").mkdir(parents=True)
+    (folder / "scene.blend").write_bytes(b"BLENDER-v405" + b"b" * 200)
+    (folder / "textures" / "rock.png").write_bytes(b"\x89PNG" + b"t" * 50)
+    (folder / "old.mp4").write_bytes(b"old video")                  # outputs and backups are not sent
+    (folder / "scene.blend1").write_bytes(b"backup")
+    (folder / "node_modules").mkdir()
+    (folder / "node_modules" / "x.js").write_text("x")
+    return folder
+
+
+def test_a_blender_render_goes_to_a_rented_gpu_with_its_folder_and_its_output_comes_back(monkeypatch, tmp_path):
+    """1 December, Richard: "blender etc must use the rented gpu". start_render's Blender render is sent, folder and
+    arguments, to Blender on a GPU rented for it; what it writes is saved at the output in the workspace."""
+    import gzip
+    import io
+    import tarfile
+
+    folder = _blender_project(tmp_path)
+    rp = RunPod()
+    saved = {}
+
+    async def dispatch(task_id, reason=""):
+        return {"dispatched": True}
+
+    monkeypatch.setattr("app.core.runtime.dispatcher.dispatch_mission", dispatch)
+
+    def write_bytes(host_path, data, overwrite=False):
+        saved[host_path] = data
+        return SimpleNamespace(accessible=True, exists=True, reason=None)
+
+    monkeypatch.setattr("app.core.workspaces.fs_inspector.write_bytes", write_bytes)
+    root = str(tmp_path / "work")
+
+    async def run():
+        task_id = await _mission_in()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(rp)) as c:
+            out = await render_jobs.start(task_id=task_id, container_root=root, host_root="C:\\Users\\r\\proj",
+                                          command="blender -b scene.blend -a", cwd=str(folder),
+                                          output="renders/shot.mp4", client=c)
+            steps = []
+            for state in ("PROVISIONING", "RUNNING"):
+                rp.pods["pod1"]["status"] = state
+                await render_jobs.check_once(c)
+                steps.append((await _get(task_id)).meta_data["render_job"].get("step"))
+            rp.engine = "ok"
+            await render_jobs.check_once(c)                       # Blender answers: the folder is sent
+            rp.views = [{"status": "finished", "seconds": 300, "facts": FACTS, "gpu": "OPTIX"}]
+            await render_jobs.check_once(c)
+        return out, steps, await _get(task_id)
+
+    out, steps, task = asyncio.run(run())
+    assert out["success"] and "Cycles on the card" in out["next"]
+    body = rp.created[0]
+    assert body["cmd"] == [runpod_gpu.BOOT_BLENDER] and body["env"]["BLENDER_VERSION"] == "4.5.17"
+    assert body["env"]["NVIDIA_DRIVER_CAPABILITIES"] == "all" and len(body["env"]["BLENDER_TOKEN"]) >= 40
+    assert gzip.decompress(base64.b64decode(body["env"]["JAI_SERVER_GZ"])) == runpod_gpu.BLENDER_FILE.read_bytes()
+    assert steps == ["starting the rented GPU", "installing Blender on the rented GPU (the first time only)"]
+    sent = rp.posted[0]
+    assert sent["args"] == ["-b", "scene.blend", "-a"] and sent["output"] == "renders/shot.mp4"
+    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(sent["project"])), mode="r:gz") as tar:
+        assert sorted(tar.getnames()) == ["scene.blend", "textures/rock.png"]
+    job, facts = task.meta_data["render_job"], task.meta_data["render_result"]
+    assert job["engine"] == "blender" and job["command"].startswith("Blender -b scene.blend -a on a rented")
+    assert facts["status"] == "finished" and facts["engine"].startswith("Blender 4.5") and facts["gpu"] == RTX
+    assert saved == {"C:\\Users\\r\\proj\\scene3d\\renders\\shot.mp4": CLIP}
+    assert rp.deleted == ["pod1"]
+
+
+def test_a_blender_render_is_refused_without_the_key_outside_its_folder_or_in_a_list(monkeypatch, tmp_path):
+    folder = _blender_project(tmp_path)
+    rp = RunPod()
+    root = str(tmp_path / "work")
+
+    async def run(command="blender -b scene.blend -a", output="shot.mp4", steps=None):
+        task_id = await _mission_in()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(rp)) as c:
+            return await render_jobs.start(task_id=task_id, container_root=root, host_root="C:\\x", command=command,
+                                           cwd=str(folder), output=output, client=c, steps=steps)
+
+    assert "outside" in asyncio.run(run(output=str(tmp_path / "elsewhere.mp4")))["error"] or \
+        "inside the render's folder" in asyncio.run(run(output=str(tmp_path / "elsewhere.mp4")))["error"]
+    listed = asyncio.run(run(steps=[{"command": "blender -b scene.blend -a", "cwd": str(folder), "output": "a.mp4"},
+                                    {"command": "ffmpeg -i a.mp4 b.mp4", "cwd": str(folder), "output": "b.mp4"}]))
+    assert "by itself" in listed["error"]
+    monkeypatch.setattr(settings, "RUNPOD_API_KEY", "")
+    assert "rented GPU only" in asyncio.run(run())["error"]
+    assert rp.created == []
+
+
+def test_the_rented_blender_is_the_sandboxs_blender_at_its_checksum():
+    import re
+
+    dockerfile = repo_path("services", "openhands", "Dockerfile").read_text()
+    assert re.search(r"ARG BLENDER_VERSION=(\S+)", dockerfile).group(1) == runpod_gpu.BLENDER_VERSION
+    assert re.search(r"ARG BLENDER_SHA256=(\S+)", dockerfile).group(1) == runpod_gpu.BLENDER_SHA256
+    assert 'echo "$BLENDER_SHA256  /tmp/blender.tar.xz" | sha256sum -c -' in runpod_gpu.BOOT_BLENDER

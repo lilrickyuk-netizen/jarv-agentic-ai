@@ -96,8 +96,10 @@ REMAKE_STEPS = (
     "that draws a frame with window.render(t) on its canvas and sets window.ready = true when its fonts and images "
     "are loaded, compared as a page and rendered with `jai-compare render page.html out.mp4 --to <seconds> --fps "
     "60` through start_render. Copy its format, style and timing, never its characters' names or exact lines. "
-    "Blender 4.5 is installed for 3D scenes and characters (blender -b, Cycles on the CPU, EEVEE or Workbench): "
-    "render with start_render (blender -b scene.blend -a, or blender -b -P build.py with the script rendering).")
+    "Blender 4.5 is installed for 3D scenes and characters: build and check the scene in your terminal (blender -b, "
+    "low resolution), then render with start_render (blender -b scene.blend -a, or blender -b -P build.py with the "
+    "script rendering), which sends the render's folder to a rented GPU and saves the output it writes there; write "
+    "a video straight from Blender (FFMPEG output) or a still, inside the render's folder.")
 FINAL_VIDEO_COST = 1.0
 # Where the brief asks the video to be saved ("Save it as runner-ep02-gold.mp4 ...").
 _SAVE_AS = re.compile(r"\bsave (?:it|the video|the final video|this)?\s*(?:as|to)\s+[`\"']?([\w./ -]*?[\w.-]+\."

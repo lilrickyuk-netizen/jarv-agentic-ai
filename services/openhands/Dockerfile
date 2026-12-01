@@ -255,9 +255,10 @@ RUN printf '#!/bin/sh\nexec /opt/openmontage/.venv/bin/python /opt/jai-studio/pu
     && jai-puppet tags | grep -q head_in_hands
 
 # Blender 4.5 LTS (GPL), Blender's own Linux build at a pinned version and checksum (1 December 2026: Richard asked
-# for it, so JAI can make 3D scenes and characters). It runs headless here: `blender -b` with Cycles on the CPU,
-# EEVEE and Workbench through Mesa's software OpenGL; this container has no GPU, so a Blender render never shares
-# Richard's card with the image generator. Renders go through start_render like any other render.
+# for it, so JAI can make 3D scenes and characters). Here it builds scenes and makes quick low-resolution checks
+# headless (`blender -b`, Cycles on the CPU, EEVEE and Workbench through Mesa's software OpenGL). Renders started with
+# start_render run on a GPU rented for them (apps/backend/app/core/creative/blender_render.py: "blender etc must use
+# the rented gpu"), with the same Blender build, never on Richard's card.
 ARG BLENDER_VERSION=4.5.17
 ARG BLENDER_SHA256=b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
 RUN apt-get update && apt-get install -y --no-install-recommends \

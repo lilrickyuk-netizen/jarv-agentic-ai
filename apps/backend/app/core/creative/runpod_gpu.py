@@ -122,7 +122,36 @@ cd "$V/code"
 export LATENTSYNC_DATA="$V/data"
 exec "$V/venv/bin/python" -m uvicorn --app-dir /opt/jai server:app --host 0.0.0.0 --port 8790
 """
-ENGINES = ("wangp", "latentsync")
+# Blender (1 December 2026, Richard: "blender etc must use the rented gpu"): the same 4.5 LTS build as the sandbox
+# (services/openhands/Dockerfile), at its checksum, kept in the volume; JAI's server renders a project folder with it.
+BLENDER_VERSION = "4.5.17"
+BLENDER_SHA256 = "b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d"
+BLENDER_FILE = Path(__file__).resolve().parent / "rented" / "blender_server.py"
+BOOT_BLENDER = r"""set -eu
+export DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
+V=/workspace/jai/blender
+mkdir -p "$V/data" /opt/jai
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends curl xz-utils ffmpeg libx11-6 libxi6 libxrender1 libxfixes3 \
+  libxxf86vm1 libxkbcommon0 libsm6 libice6 libvulkan1 libegl1 libgl1 libgl1-mesa-dri libegl-mesa0 >/dev/null
+printf %s "$JAI_SERVER_GZ" | base64 -d | gunzip > /opt/jai/server.py
+echo "$JAI_SERVER_SHA256  /opt/jai/server.py" | sha256sum -c -
+if [ ! -f "$V/ready-$BLENDER_VERSION" ]; then
+  rm -rf "$V/app" "$V/venv" "$V"/ready-*
+  curl -fsSL --retry 5 --retry-all-errors -o /tmp/blender.tar.xz \
+    "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+  echo "$BLENDER_SHA256  /tmp/blender.tar.xz" | sha256sum -c -
+  mkdir -p "$V/app"
+  tar -xJf /tmp/blender.tar.xz -C "$V/app" --strip-components=1
+  rm /tmp/blender.tar.xz
+  python -m venv "$V/venv"
+  "$V/venv/bin/pip" install -q --retries 10 --timeout 120 "fastapi>=0.115,<1" "uvicorn[standard]>=0.30,<1"
+  touch "$V/ready-$BLENDER_VERSION"
+fi
+export BLENDER_BIN="$V/app/blender" BLENDER_DATA="$V/data"
+exec "$V/venv/bin/python" -m uvicorn --app-dir /opt/jai server:app --host 0.0.0.0 --port 8790
+"""
+ENGINES = ("wangp", "latentsync", "blender")
 
 
 class RentRefused(RuntimeError):
@@ -163,7 +192,7 @@ def proxy_url(pod_id: str) -> str:
 
 
 def server_env(engine: str = "wangp") -> Dict[str, str]:
-    code = (LATENTSYNC_FILE if engine == "latentsync" else SERVER_FILE).read_bytes()
+    code = {"latentsync": LATENTSYNC_FILE, "blender": BLENDER_FILE}.get(engine, SERVER_FILE).read_bytes()
     return {"JAI_SERVER_GZ": base64.b64encode(gzip.compress(code, mtime=0)).decode(),
             "JAI_SERVER_SHA256": hashlib.sha256(code).hexdigest()}
 
@@ -273,6 +302,15 @@ async def volume(client: httpx.AsyncClient) -> Dict[str, Any]:
 # --- renting and giving back -----------------------------------------------------------------------------------
 
 def pod_body(name: str, gpu_id: str, vol: Dict[str, Any], token: str, engine: str = "wangp") -> Dict[str, Any]:
+    if engine == "blender":
+        # NVIDIA_DRIVER_CAPABILITIES=all: the card's OptiX and OpenGL libraries too, for Cycles' OptiX and EEVEE
+        return {"name": name, "cloud": "SECURE", "dataCenterIds": [vol["dataCenter"]],
+                "gpu": {"id": gpu_id, "count": 1, "minCudaVersion": "12.8"},
+                "mounts": {"network": [{"volumeId": vol["id"], "path": "/workspace"}]},
+                "image": IMAGE, "entrypoint": ["bash", "-c"], "cmd": [BOOT_BLENDER], "ports": [f"{PORT}/http"],
+                "disk": 40, "env": {"BLENDER_TOKEN": token, "BLENDER_VERSION": BLENDER_VERSION,
+                                    "BLENDER_SHA256": BLENDER_SHA256, "NVIDIA_DRIVER_CAPABILITIES": "all",
+                                    **server_env("blender")}}
     if engine == "latentsync":
         return {"name": name, "cloud": "SECURE", "dataCenterIds": [vol["dataCenter"]],
                 "gpu": {"id": gpu_id, "count": 1, "minCudaVersion": "12.8"},
