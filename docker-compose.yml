@@ -116,6 +116,13 @@ services:
       OPENHANDS_TOKEN: ${OPENHANDS_TOKEN:-}
       VOICEBOX_PROFILE_ID: ${VOICEBOX_PROFILE_ID:-}
       WAKEWORD_MODEL_DIR: /data/voice-models/sherpa-kws-gigaspeech
+      # Video clips on a rented GPU (1 December 2026): Richard's RunPod key and limits, from the root .env.
+      RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
+      CLIPS_RUNNER: ${CLIPS_RUNNER:-auto}
+      RUNPOD_GPUS: ${RUNPOD_GPUS:-}
+      RUNPOD_DAILY_CAP_USD: ${RUNPOD_DAILY_CAP_USD:-10}
+      RUNPOD_MAX_CLIP_MINUTES: ${RUNPOD_MAX_CLIP_MINUTES:-90}
+      RUNPOD_VOLUME_GB: ${RUNPOD_VOLUME_GB:-200}
       # Operations (Repair 12d): restricted Docker API and database backups.
       DOCKER_OPS_URL: http://docker-proxy:2375
       BACKUP_DIR: /data/backups
@@ -895,6 +902,13 @@ services:
       DOCKER_OPS_URL: http://docker-proxy:2375
       BACKUP_DIR: /data/backups
       JARV_API_URL: http://backend:8000
+      # Video clips on a rented GPU (1 December 2026): Richard's RunPod key and limits, from the root .env.
+      RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
+      CLIPS_RUNNER: ${CLIPS_RUNNER:-auto}
+      RUNPOD_GPUS: ${RUNPOD_GPUS:-}
+      RUNPOD_DAILY_CAP_USD: ${RUNPOD_DAILY_CAP_USD:-10}
+      RUNPOD_MAX_CLIP_MINUTES: ${RUNPOD_MAX_CLIP_MINUTES:-90}
+      RUNPOD_VOLUME_GB: ${RUNPOD_VOLUME_GB:-200}
     depends_on:
       postgres:
         condition: service_healthy

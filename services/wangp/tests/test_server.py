@@ -79,7 +79,17 @@ class Session:
 
 
 @pytest.fixture()
-def service(tmp_path, monkeypatch):
+def token():
+    return ""
+
+
+@pytest.fixture()
+def overrides():
+    return ""
+
+
+@pytest.fixture()
+def service(tmp_path, monkeypatch, token, overrides):
     api = types.ModuleType("shared.api")
     api.init = lambda **kw: Session(Path(kw["output_dir"]))
     shared = types.ModuleType("shared")
@@ -91,10 +101,12 @@ def service(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "postprocessing", types.ModuleType("postprocessing"))
     monkeypatch.setitem(sys.modules, "postprocessing.spatial_upsamplers", ups)
     monkeypatch.setenv("WANGP_DATA", str(tmp_path))
+    monkeypatch.setenv("WANGP_TOKEN", token)
+    monkeypatch.setenv("WANGP_OVERRIDES", overrides)
     sys.path.insert(0, str(HERE.parent))
     server = importlib.reload(importlib.import_module("server"))
     Session.submitted.clear()
-    with TestClient(server.app) as client:
+    with TestClient(server.app, headers={"Authorization": f"Bearer {token}"} if token else {}) as client:
         for _ in range(100):
             if client.get("/health").json()["status"] == "ok":
                 break
@@ -131,6 +143,8 @@ def test_a_clip_is_made_from_the_models_defaults_with_its_inputs_and_measured(se
     assert sent["num_inference_steps"] == 40 and sent["spatial_upsampling"] == "flashvsr*2"
     assert Path(sent["image_start"]).read_bytes() == b"\x89PNG photo" and sent["image_start"].endswith(".png")
     assert Path(sent["audio_guide"]).read_bytes() == b"RIFF voice" and sent["audio_guide"].endswith(".wav")
+    assert sent["audio_prompt_type"] == "A"  # the voice drives the clip, whatever the model's own default
+    assert "overrides" not in sent  # on Richard's own card WanGP keeps its own (8-bit) weights
     got = client.get("/jobs/clip-1/file")
     assert got.status_code == 200 and got.content[4:8] == b"ftyp"
 
@@ -154,3 +168,25 @@ def test_models_are_listed_and_bad_requests_refused(service):
     assert client.post("/jobs", json={"job_id": "../x", "model_type": "t2v_1.3B"}).status_code == 422
     assert client.post("/jobs", json={"job_id": "c4", "model_type": "t2v_1.3B", "resolution": "big"}).status_code == 422
     assert client.get("/jobs/missing").status_code == 404
+
+
+@pytest.mark.parametrize("overrides", ["transformer_quantization='bf16', text_encoder_quantization='bf16'"])
+def test_the_rented_gpu_uses_the_full_weights_unless_a_job_says_otherwise(service, overrides):
+    client, _ = service
+    client.post("/jobs", json={"job_id": "clip-6", "model_type": "t2v_2_2", "prompt": "x"})
+    client.post("/jobs", json={"job_id": "clip-7", "model_type": "t2v_2_2", "prompt": "x",
+                               "settings": {"overrides": "transformer_quantization='int8'"}})
+    _wait(client, "clip-6"), _wait(client, "clip-7")
+    assert Session.submitted[0]["overrides"] == overrides
+    assert Session.submitted[1]["overrides"] == "transformer_quantization='int8'"
+
+
+@pytest.mark.parametrize("token", ["s3cret-token-for-this-gpu"])
+def test_on_a_rented_gpu_every_request_needs_the_token(service, token):
+    client, server = service
+    assert client.get("/health").json()["status"] == "ok"
+    with TestClient(server.app) as stranger:
+        for path in ("/health", "/models", "/jobs/x", "/docs", "/openapi.json"):
+            assert stranger.get(path).status_code == 401, path
+        assert stranger.post("/jobs", json={"job_id": "c5", "model_type": "t2v_1.3B"}).status_code == 401
+        assert stranger.get("/health", headers={"Authorization": "Bearer wrong"}).status_code == 401

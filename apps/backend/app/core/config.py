@@ -321,6 +321,18 @@ class Settings(BaseSettings):
     # Video clips (30 November 2026): JAI's WanGP service on the NVIDIA GPU (the "clips" compose profile, created by the
     # installer and started only for a clip). Empty turns video clips off.
     WANGP_URL: str = "http://wangp:8790"
+    # Video clips on a rented GPU (1 December 2026, Richard approved RunPod and pays by the hour): with his key in the
+    # root .env, clips run on a RunPod GPU rented for that clip and given back when it is collected. CLIPS_RUNNER:
+    # "auto" (rented when the key is set), "runpod" or "local". RUNPOD_GPUS: GPU type ids, in order of preference.
+    # RUNPOD_DAILY_CAP_USD: no clip starts that could take the day's spending past it, and a rented GPU is given back
+    # when the day reaches it. RUNPOD_MAX_CLIP_MINUTES: a rented GPU is given back after this long, whatever it does.
+    # RUNPOD_VOLUME_GB: the network volume that keeps the video engine and its models between clips.
+    RUNPOD_API_KEY: Optional[str] = None
+    CLIPS_RUNNER: str = "auto"
+    RUNPOD_GPUS: str = ("NVIDIA RTX PRO 6000 Blackwell Server Edition,NVIDIA H100 PCIe,NVIDIA A100-SXM4-80GB")
+    RUNPOD_DAILY_CAP_USD: float = Field(default=10.0, ge=0, le=1000)
+    RUNPOD_MAX_CLIP_MINUTES: int = Field(default=90, ge=10, le=600)
+    RUNPOD_VOLUME_GB: int = Field(default=200, ge=50, le=4000)
     # Wave 4b-d: JAI's video maker (MoneyPrinterTurbo, the "content" profile), its natural voice for voiceovers
     # (Chatterbox), and Postiz for social drafts (the "social" profile; POSTIZ_API_KEY from Postiz's Settings >
     # Public API once Richard has created his account and connected his channels). Empty turns each off.

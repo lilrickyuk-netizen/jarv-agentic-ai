@@ -336,12 +336,15 @@ WORKSPACE_TOOLS: Dict[str, ToolSpec] = {
                              _schema({"action": {"type": "string", "enum": ["status", "restart", "pitr_rehearsal"]},
                                       "service": {"type": "string"}}, ["action"]), "workspace"),
     "make_video_clip": ToolSpec(
-        "make_video_clip", "Make a short video clip on JAI's own GPU with WanGP (open video models; free, no API "
-        "cost; its clips may be published and sold) and save it in the workspace (assets/videos/ by default), recorded "
-        "in ASSET_LICENCES.md. model: a WanGP model id. On the 6 GB card start with ti2v_2_2 (Wan 2.2 5B: text, or a "
-        "start image to animate, up to 720p), t2v_1.3B (Wan 2.1 1.3B, the lightest, 480p), vace_1.3B (guided by "
-        "references), infinitetalk or longcat_avatar_v1_6 (a person speaking, from a photo in image and a voice in "
-        "audio); any other WanGP model may be named. prompt: what happens, the look, the camera. seconds: the length "
+        "make_video_clip", "Make a short video clip with WanGP (open video models; its clips may be published and "
+        "sold) and save it in the workspace (assets/videos/ by default), recorded in ASSET_LICENCES.md. With "
+        "Richard's RunPod key set, each clip runs on a GPU rented for it (80-96 GB, by the hour, within his daily cap) and given back "
+        "when it is collected: use the full models there, t2v_2_2 (Wan 2.2 14B, text to video, 1280x720), i2v_2_2 "
+        "(Wan 2.2 14B, a start image to video), magi_human_sr1080 (a person speaking from a photo in image and a voice "
+        "in audio, 1080p), longcat_avatar_v1_6 or multitalk_720p. On Richard's own 6 GB card: ti2v_2_2 (Wan 2.2 5B, "
+        "up to 720p), t2v_1.3B (480p, the lightest), vace_1.3B (guided by references), infinitetalk (a person "
+        "speaking). model: a WanGP model id; any other WanGP model may be named. prompt: what happens, the look, the "
+        "camera. seconds: the length "
         "(a few seconds per clip; longer ones are made in pieces). resolution: e.g. 832x480 or 1280x704. image: a "
         "start image or the speaker's photo in this workspace; audio: the voice or song that drives a talking clip. "
         "upscale and scale: a WanGP upscaler (flashvsr, lanczos) and its factor, for a sharper clip from a smaller "

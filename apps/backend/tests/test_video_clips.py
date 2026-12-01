@@ -70,6 +70,7 @@ def docker(monkeypatch):
     found = Docker({"comfyui", "chatterbox"})
     monkeypatch.setattr("app.core.ops.docker_ops.get_docker_ops", lambda: found)
     monkeypatch.setattr(settings, "WANGP_URL", "http://wangp:8790")
+    monkeypatch.setattr(settings, "CLIPS_RUNNER", "local")  # these clips are on Richard's own card
 
     async def no_wait(*a, **k):
         return None

@@ -18,6 +18,9 @@ the clip is collected, so the GPU goes back to the image generator and the natur
   GET  /jobs/{job_id}/file     the finished video
   DELETE /jobs/{job_id}        cancel it
 
+With WANGP_TOKEN set (the rented GPU, 1 December 2026: RunPod's proxy makes the port public), every request needs
+"Authorization: Bearer <token>"; the backend makes a new token for each rented GPU and nothing else knows it.
+
 WanGP's terms ask any product that integrates it to say so in its interface and documentation: JAI names WanGP on
 every clip's record, in the services panel and here.
 """
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import hmac
 import json
 import logging
 import os
@@ -36,8 +40,8 @@ import time
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("jai-wangp")
@@ -47,6 +51,10 @@ ROOT = Path(os.environ.get("WANGP_ROOT", "/opt/wangp"))
 DATA = Path(os.environ.get("WANGP_DATA", "/data"))
 PROFILE = os.environ.get("WANGP_PROFILE", "4")          # "4": models larger than VRAM go to the GPU part by part
 ATTENTION = os.environ.get("WANGP_ATTENTION", "sdpa")   # PyTorch's own attention: no kernels to compile
+TOKEN = os.environ.get("WANGP_TOKEN", "")               # set on a rented GPU, whose port is public
+# WanGP's per-generation overrides for every job that sets none: on the rented GPU, the full 16-bit weights instead of
+# the 8-bit ones WanGP uses by default to fit smaller cards ("transformer_quantization='bf16', ...").
+OVERRIDES = os.environ.get("WANGP_OVERRIDES", "")
 JOBS_KEPT = 20
 LOG_LINES = 60
 
@@ -105,6 +113,11 @@ def build_settings(sess, req: "JobRequest", folder: Path) -> Dict[str, Any]:
         if not value:
             raise ValueError(f"WanGP has no upscaler {req.upscale!r} at x{req.scale or 2}")
         settings["spatial_upsampling"] = value
+    if req.audio and "A" not in str(settings.get("audio_prompt_type") or ""):
+        # the voice drives the clip: some talking models (Magi Human) default to making their own soundtrack
+        settings["audio_prompt_type"] = str(settings.get("audio_prompt_type") or "") + "A"
+    if OVERRIDES and not settings.get("overrides"):
+        settings["overrides"] = OVERRIDES
     settings.update(req.settings or {})
     return settings
 
@@ -194,7 +207,16 @@ class JobRequest(BaseModel):
     settings: Dict[str, Any] = Field(default_factory=dict)
 
 
-app = FastAPI(title="JAI video clips (WanGP)", docs_url=None, redoc_url=None)
+app = FastAPI(title="JAI video clips (WanGP)", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def _token(request: Request, call_next):
+    if TOKEN:
+        given = request.headers.get("authorization", "")
+        if not hmac.compare_digest(given.encode(), f"Bearer {TOKEN}".encode()):
+            return JSONResponse({"detail": "a token is needed"}, status_code=401)
+    return await call_next(request)
 
 
 @app.on_event("startup")

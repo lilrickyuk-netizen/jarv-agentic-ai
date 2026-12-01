@@ -244,7 +244,8 @@ CHARACTER_KITS = (
 VIDEO_TOOLS_READY = (" Hyperframes and its voice (npx hyperframes tts) are already installed in this sandbox, with "
                      "the voice models kept between runs: use them as they are, without installing them again. "
                      "Where the brief has a VOICE rule, the narration follows it instead. Video clips from open "
-                     "models on JAI's own GPU (WanGP: text to video, a still animated from a start image, a person "
+                     "models with WanGP (on a GPU rented for the clip when Richard's RunPod key is set, else "
+                     "JAI's own: text to video, a still animated from a start image, a person "
                      "speaking from a photo and a voice) come from make_video_clip, with no AI while they render; "
                      "a clip is material for the video, rendered at the end through start_render.")
 _REFRESH_FACTS = re.compile(r"\b(refresh|re-?read|update)\b[^.]{0,40}\b(product|site|website)\b", re.IGNORECASE)
