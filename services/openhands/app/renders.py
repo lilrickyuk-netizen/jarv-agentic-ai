@@ -327,6 +327,64 @@ def loudness(output: Path, streams: List[str]) -> Dict[str, Any]:
     return {"mean_volume_db": found.get("mean"), "max_volume_db": found["max"], "silent": found["max"] <= SILENT_DB}
 
 
+# 1 December (mission 062786f1, carry-01-v2): a remake told to fix a list of faults rendered a video nearly frame-for-
+# frame the same as the version before and reported success. A render named as a new version of an earlier one
+# (name-v2, name_v3, ...) is now compared with that earlier version, here where both files are: both are sampled
+# COMPARE_FPS times a second as small grey pictures, and for each sample the share of the picture that changed (a
+# pixel moved by more than PIXEL_STEP of 255) is recorded. JAI's backend reads it to see whether the fixes the brief
+# lists changed the video where they should.
+COMPARE_FPS = 4
+COMPARE_SIZE = (72, 128)
+PIXEL_STEP = 40
+VERSION = re.compile(r"^(?P<base>.+?)[-_ ]?v(?P<n>\d+)$", re.I)
+
+
+def previous_version(output: Path, workspace: str) -> Optional[Path]:
+    """The earlier version a render named name-vN replaces: name-v(N-1) (or name / name-v1 for v2), the newest
+    such video in the workspace."""
+    match = VERSION.match(output.stem)
+    if not match or int(match.group("n")) < 2:
+        return None
+    base, n = match.group("base"), int(match.group("n"))
+    names = {f"{base}{sep}v{n - 1}".lower() for sep in ("-", "_", "", " ")}
+    if n == 2:
+        names.add(base.lower())
+    found: List[Path] = []
+    for folder, dirs, files in os.walk(workspace):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".jai")]
+        for name in files:
+            path = Path(folder) / name
+            if path.suffix.lower() in VIDEO_EXT and path.stem.lower() in names and path.resolve() != output.resolve():
+                found.append(path)
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+
+
+def _grey_frames(path: Path) -> List[bytes]:
+    w, h = COMPARE_SIZE
+    out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf",
+                          f"fps={COMPARE_FPS},scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, timeout=1800, check=True)
+    size = w * h
+    return [out.stdout[i:i + size] for i in range(0, len(out.stdout) - size + 1, size)]
+
+
+def compare_previous(output: Path, workspace: str) -> Dict[str, Any]:
+    """{"compared": {"previous", "fps", "changed": [share of the picture changed, per sample], ...}} for a render
+    that is a new version of an earlier one; {} otherwise."""
+    previous = previous_version(output, workspace)
+    if previous is None:
+        return {}
+    try:
+        new, old = _grey_frames(output), _grey_frames(previous)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"compared": {"previous": str(previous), "error": f"{type(exc).__name__}: {exc}"[:300]}}
+    changed = []
+    for a, b in zip(new, old):
+        changed.append(round(sum(1 for x, y in zip(a, b) if abs(x - y) > PIXEL_STEP) / len(a), 4))
+    return {"compared": {"previous": str(previous), "fps": COMPARE_FPS, "changed": changed,
+                         "samples_new": len(new), "samples_previous": len(old)}}
+
+
 def _readable(found: Dict[str, Any]) -> bool:
     """ffprobe read a video from it: a video stream and a length."""
     return bool(found.get("output_exists") and "video" in (found.get("streams") or [])
@@ -373,6 +431,7 @@ def facts(job: Job, began: Optional[float] = None) -> Dict[str, Any]:
         if _readable(found):
             found.update(freezes(path))
             found.update(loudness(path, found.get("streams") or []))
+            found.update(compare_previous(path, job.workspace))
             out.update(found)
             if path.resolve() != asked.resolve():
                 out["output_asked"] = str(asked)

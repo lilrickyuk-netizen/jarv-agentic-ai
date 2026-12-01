@@ -293,3 +293,28 @@ def test_a_renders_sound_is_measured_and_a_silent_one_is_named(tmp_path):
     quiet = renders.loudness(muted, renders.probe(muted)["streams"])
     assert "audio" in renders.probe(muted)["streams"] and quiet["silent"] is True and quiet["max_volume_db"] <= -60
     assert renders.loudness(none, renders.probe(none)["streams"]) == {"silent": True, "sound": "no audio track"}
+
+
+def test_a_new_version_is_compared_frame_by_frame_with_the_one_it_replaces(tmp_path):
+    """1 December, mission 062786f1: carry-01-v2 came out nearly the same as carry-01 and reported success. A render
+    named as a new version is compared with the earlier one: the share of the picture that changed, 4 times a
+    second (real ffmpeg here)."""
+    import subprocess
+
+    def make(path, *extra):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x568:r=25:d=6",
+                        "-vf", "drawbox=x=120:y=200:w=60:h=120:c=white:t=fill" + "".join(extra),
+                        "-pix_fmt", "yuv420p", str(path)], check=True)
+        return path
+
+    earlier = make(tmp_path / "carry-01.mp4")
+    remade = make(tmp_path / "out" / "carry-01-v2.mp4", ",drawbox=x=0:y=300:w=320:h=200:c=white:t=fill:"
+                                                       "enable='between(t,2,4)'")
+    found = renders.compare_previous(remade, str(tmp_path))["compared"]
+    assert found["previous"] == str(earlier) and found["fps"] == 4 and found["samples_new"] == 24
+    changed = found["changed"]
+    assert all(v == 0 for i, v in enumerate(changed) if not 2 <= i / 4 <= 4.0)        # unchanged outside the fix
+    assert all(v > 0.3 for i, v in enumerate(changed) if 2.25 <= i / 4 <= 3.75)        # the fix changed 2-4 s
+    assert renders.compare_previous(earlier, str(tmp_path)) == {}                    # not a new version
+    assert renders.previous_version(tmp_path / "x-v3.mp4", str(tmp_path)) is None     # no x-v2 anywhere

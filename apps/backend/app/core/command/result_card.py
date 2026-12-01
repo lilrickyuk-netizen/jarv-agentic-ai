@@ -34,10 +34,18 @@ def _requirements(result: Dict[str, Any]) -> Dict[str, int]:
 
 
 def _status(result: Dict[str, Any], waiting: List[str]) -> str:
-    if result.get("success") and not waiting:
+    reqs = _requirements(result)
+    unconfirmed = reqs["total"] - reqs["done"] - reqs["waiting"]
+    if result.get("finished") and unconfirmed > 0:
+        # 1 December, mission 062786f1: "Done and checked" above "0 of 26 requirements met". A finished video whose
+        # requirements were not all confirmed says so.
+        return f"Made, not confirmed: {unconfirmed} of {reqs['total']} requirements unchecked"
+    if result.get("success") and not waiting and unconfirmed <= 0:
         return "Done and checked"
-    if result.get("success"):
+    if result.get("success") and waiting:
         return "Done: waiting for you"
+    if result.get("success"):
+        return f"Done, not all confirmed: {unconfirmed} of {reqs['total']} requirements unchecked"
     if result.get("needs_continuation"):
         return "Not finished yet: JAI carries on"
     return "Not finished"
@@ -71,8 +79,8 @@ def facts(result: Dict[str, Any], *, cost_usd: float = 0.0, started_at: Optional
         numbers.append({"label": "cost", "value": _money(cost_usd)})
     unmet = [str(u) for u in ((result.get("verification") or {}).get("unmet") or [])][:3]
     return {"status": _status(result, waiting), "numbers": numbers, "needs_you": waiting[:3],
-            "open": unmet, "confidence": (result.get("report") or {}).get("confidence") or
-            ("High" if result.get("success") else "Low")}
+            "open": unmet, "confidence": "Low" if reqs["total"] and reqs["done"] + reqs["waiting"] < reqs["total"]
+            else (result.get("report") or {}).get("confidence") or ("High" if result.get("success") else "Low")}
 
 
 async def _write(report: str, mission: str, record: Dict[str, Any]) -> Optional[Dict[str, Any]]:

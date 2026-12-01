@@ -569,9 +569,85 @@ def test_a_mission_given_finished_render_facts_ends_completed_in_one_short_round
     assert VERIFIER_ID not in [r["package"] for r in runs]                     # no independent check
     assert runs[0]["max_steps"] == FINAL_VIDEO_STEPS
     assert "THIS IS THE MISSION'S LAST ROUND" in runs[0]["brief"] and "One sheet, one look" in runs[0]["brief"]
-    assert result["success"] is True and result["needs_continuation"] is False
+    # It ends (no more rounds) with the video, but 1 December (mission 062786f1): requirements the maker left open
+    # are not reported as met, and the mission is not a success while none is confirmed
+    assert result["finished"] is True and result["needs_continuation"] is False and result["success"] is False
     assert result["answer"].startswith("**The video is finished: runner-ep02-gold.mp4** (1080x1920, 30.0 s")
+    assert "requirements were confirmed with evidence" in result["answer"]
+    assert result["verification"]["verified"] is False
     assert "independent checker" not in (result.get("team") or {}).get("approach", "")
+
+
+@pytest.mark.skipif(_SQLITE, reason="the render's facts are kept on the mission in its own session")
+def test_a_remake_without_previews_whose_render_is_unchanged_gets_a_full_round_and_never_finishes(monkeypatch):
+    """1 December, mission 062786f1 (carry-01-v2): told to render each scene's preview and compare frames, it
+    rendered no preview, made one floor reflection, and its render was nearly the same as the version before; it
+    reported "Done and checked". JAI's own remake check now sends it back to do the work in a full round."""
+    from app.core.command import agent_executor, mission_org
+    from app.core.command.mission_org import FINAL_VIDEO_STEPS, SKILL_PACKAGE_ID, MissionTeam
+    from tests.test_audit_batch2 import _mission as _video_mission, _workspace
+    from tests.test_mission_team import TWO_PACKAGES, TeamRouter
+    from tests.test_workspace_toolchain import _mission_folder
+
+    brief = ("Use OpenMontage with HyperFrames to rebuild openmontage-projects/carry-01 so it matches the reference. "
+             "Work ONE SCENE AT A TIME. For each scene: render a preview of that scene only, export frames of the "
+             "reference and of yours at the same moments every 0.25 s, compare them side by side, fix every "
+             "difference. 1. Scene one. 2. Scene two. 3. Scene three. Save it as carry-01-v2.mp4 at the top of the "
+             "folder.")
+    host, folder = _mission_folder()
+    video = folder / "carry-01-v2.mp4"
+    video.write_bytes(b"\x00" * 4096)
+    router = TeamRouter(TWO_PACKAGES, {"lead": [[("finish", {"summary": "Confirmed.", "success": True})]]})
+    monkeypatch.setattr(settings, "MISSION_TEAM_ENABLED", True)
+    monkeypatch.setattr(settings, "VIDEO_INDEPENDENT_CHECK", False)
+    monkeypatch.setattr(agent_executor, "get_router", lambda: router)
+    monkeypatch.setattr(mission_org, "get_router", lambda: router)
+    runs = []
+
+    async def up():
+        return True
+
+    async def in_sandbox(self, requirements):
+        runs.append({"package": self.package.id, "max_steps": self.package.max_steps,
+                     "brief": self.team._brief(self.package, self.mission)})
+        return {"success": True, "answer": "\n".join(f"{r['id']}: done" for r in requirements),
+                "requirements": [dict(r) for r in requirements], "steps": 3, "tokens": 100,
+                "token_detail": {"input": 80, "output": 20}, "cost_usd": 0.01, "model": "claude-sonnet-5-5"}
+
+    monkeypatch.setattr(sandbox_engine, "available", up)
+    monkeypatch.setattr(sandbox_engine.SandboxSpecialist, "run", in_sandbox)
+    facts = {**_finished_facts(video, 4096),
+             "compared": {"previous": str(folder / "carry-01.mp4"), "fps": 4, "changed": [0.02] * 120}}
+
+    async def run():
+        async with AsyncTestingSessionLocal() as session:
+            uid, wid = await _workspace(session, host)
+            rt = await _video_mission(session, uid, wid)
+            from app.models.task import Task
+            from sqlalchemy import select
+
+            task = (await session.execute(select(Task).where(Task.id == rt.task_id))).scalar_one()
+            task.meta_data = {**(task.meta_data or {}),
+                              "render_job": {"job_id": "render-job-0002", "status": "finished"},
+                              "render_result": facts}
+            await session.commit()
+            out = await MissionTeam(rt, "claude-opus-5-5", host, session_factory=AsyncTestingSessionLocal).run(
+                brief, max_continuations=3, start_continuation=1)
+            await session.commit()
+            return out
+
+    try:
+        result = asyncio.run(run())
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    maker = [r for r in runs if r["package"] == SKILL_PACKAGE_ID]
+    assert maker and maker[0]["max_steps"] != FINAL_VIDEO_STEPS                     # a full round, not the last
+    told = maker[0]["brief"]
+    assert "JAI's own check of the last render" in told and "Remake evidence missing" in told
+    assert "nearly the same as carry-01.mp4" in told
+    assert result["success"] is False and not result.get("finished")
+    unmet = " ".join(result["verification"]["unmet"])
+    assert "0 preview video(s)" in unmet and "nearly the same as carry-01.mp4" in unmet
 
 
 def test_no_independent_check_runs_on_a_video_mission_on_either_engine():

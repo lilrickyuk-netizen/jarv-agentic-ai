@@ -1622,10 +1622,36 @@ class MissionTeam:
             return {"job": None, "facts": None}
         return {"job": render_jobs.rendering(meta), "facts": meta.get("render_result")}
 
-    def _finished_video(self, result: Dict[str, Any], facts: Dict[str, Any], mission: str) -> Dict[str, Any]:
-        """A video mission whose finished render is where the brief asks ends here, completed: never another round,
-        never continued by itself. Richard judges the video; JAI's check is the file's (24 November, mission
-        92b195d8 went on for rounds re-checking a video already saved)."""
+    async def _remake_findings(self, mission: str, facts: Dict[str, Any]) -> List[str]:
+        """JAI's own check of a remake (creative/remake_check): its previews and compared frames exist, written since
+        the mission began, and the fixes changed the video where they should."""
+        from app.core.creative import remake_check
+        from app.core.workspaces import fs_inspector
+
+        since = None
+        try:
+            from app.models.task import Task
+
+            task = await self.runtime.db.get(Task, self.runtime.task_id) if self.runtime.task_id else None
+            if task is not None and task.created_at is not None:
+                made = task.created_at if task.created_at.tzinfo else task.created_at.replace(tzinfo=timezone.utc)
+                since = made.timestamp()
+        except Exception as exc:  # noqa: BLE001 - without the start time only the change is checked
+            logger.warning(f"remake check: the mission's start could not be read: {exc}")
+        root = fs_inspector.host_to_container(self.workspace_root) if self.workspace_root else None
+        try:
+            return remake_check.findings(mission, self.lead.requirements, facts, root, since)
+        except Exception as exc:  # noqa: BLE001 - a check that cannot run is said, never passed silently
+            return [f"JAI's remake check could not run: {type(exc).__name__}: {exc}"[:300]]
+
+    def _finished_video(self, result: Dict[str, Any], facts: Dict[str, Any], mission: str,
+                        remake: Optional[List[str]] = None) -> Dict[str, Any]:
+        """A video mission whose finished render is where the brief asks ends here: never another round, never
+        continued by itself (24 November, mission 92b195d8 went on for rounds re-checking a video already saved).
+        Richard judges the video. 1 December, mission 062786f1 (carry-01-v2): this said "verified" and cleared the
+        unmet list for any readable file, so a remake that made none of its 26 fixes reported "Done and checked, 0 of
+        26 requirements met". Now the requirements stand as judged: the mission is a success only when every one is
+        done or waits on Richard, and a remake without its evidence (remake) is not finished at all."""
         from pathlib import Path
 
         from app.core.workspaces import fs_inspector
@@ -1643,16 +1669,35 @@ class MissionTeam:
             return result  # not where the brief says yet: the round's own outcome stands
         frozen = facts.get("frozen") or []
         mb = int(facts.get("size_bytes") or 0) / 1_000_000
-        lead = (f"**The video is finished: {wanted.name}** ({facts.get('width')}x{facts.get('height')}, "
-                f"{facts.get('duration_seconds')} s, {mb:.1f} MB, "
-                + ("no frozen picture" if not frozen else f"{len(frozen)} still stretch(es) of 2 s or more")
-                + "). JAI checked the file; whether it is good enough to publish is your call.\n\n")
+        video = {"path": str(wanted), **{k: facts.get(k) for k in (
+            "width", "height", "duration_seconds", "size_bytes", "frozen")}}
+        about = (f"{wanted.name}** ({facts.get('width')}x{facts.get('height')}, {facts.get('duration_seconds')} s, "
+                 f"{mb:.1f} MB, " + ("no frozen picture" if not frozen else
+                                     f"{len(frozen)} still stretch(es) of 2 s or more") + ")")
         verification = dict(result.get("verification") or {})
-        verification.update({"verified": True, "unmet": [], "file": str(wanted)})
-        result.update({"success": True, "finished": True, "needs_continuation": False, "settled": False,
+        if remake:
+            # The remake's own evidence is missing or its fixes did not change the video: another round does them.
+            verification.update({"verified": False, "unmet": list(remake) + list(verification.get("unmet") or []),
+                                 "file": str(wanted)})
+            result.update({"success": False, "finished": False, "needs_continuation": True, "settled": False,
+                           "verification": verification, "video": video,
+                           "answer": (f"**The video is rendered but the remake is not done: {about}. JAI's own check "
+                                      "of the remake found:\n" + "\n".join(f"- {line}" for line in remake)
+                                      + "\n\n" + str(result.get("answer") or ""))})
+            return result
+        reqs = [r for r in (self.lead.requirements or []) if isinstance(r, dict)]
+        unconfirmed = [r for r in reqs if r.get("status") not in ("done", "waiting")]
+        lead = (f"**The video is finished: {about}. JAI checked the file; whether it is good enough to publish is "
+                "your call.**\n\n")
+        if unconfirmed:
+            lead += (f"**{len(reqs) - len(unconfirmed)} of {len(reqs)} requirements were confirmed with evidence.** "
+                     "Not confirmed (watch for these): "
+                     + "; ".join(f"{r.get('id')} {str(r.get('text') or '')[:90]}" for r in unconfirmed[:8])
+                     + ("; ..." if len(unconfirmed) > 8 else "") + "\n\n")
+        verification.update({"verified": not unconfirmed, "file": str(wanted)})
+        result.update({"success": not unconfirmed, "finished": True, "needs_continuation": False, "settled": False,
                        "answer": lead + str(result.get("answer") or ""), "verification": verification,
-                       "video": {"path": str(wanted), **{k: facts.get(k) for k in (
-                           "width", "height", "duration_seconds", "size_bytes", "frozen")}}})
+                       "video": video})
         return result
 
     async def _held_for_render(self, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -2165,7 +2210,19 @@ class MissionTeam:
         if rendered["facts"] and rendered["job"] is None:
             silence_ok = not render_jobs.wants_sound(mission)  # a silent video is fine for a brief with no sound
             self.render_facts = render_jobs.facts_brief(rendered["facts"], silence_ok)
-            if render_jobs.passes(rendered["facts"], silence_ok) and self._skill_run():
+            remake = await self._remake_findings(mission, rendered["facts"]) \
+                if render_jobs.passes(rendered["facts"], silence_ok) and self._skill_run() else []
+            if remake:
+                # A remake whose evidence is missing or whose fixes did not change the video is not a finished video:
+                # a full round does the work, told exactly what JAI's own check found (1 December, carry-01-v2).
+                self.remake_todo = remake
+                done = rendered["facts"]
+                self.render_facts = (
+                    f"THE RENDER YOU STARTED HAS ENDED ({done.get('output')}, {done.get('duration_seconds')} s), but "
+                    "the remake is NOT finished. JAI's own check of the last render (it is not finished; do this "
+                    "work, then render the full video again through start_render):\n"
+                    + "\n".join(f"- {line}" for line in remake))
+            elif render_jobs.passes(rendered["facts"], silence_ok) and self._skill_run():
                 # The render finished: one short round to put the video where the brief says and report.
                 final_video = rendered["facts"]
                 for p in self.packages:
@@ -2178,7 +2235,18 @@ class MissionTeam:
             if any(p.title.startswith(f"The {STUDIO}{SKILL_TITLE_END}") for p in self.packages):
                 outcome = await self._openmontage_report(outcome)
             if final_video is not None:
-                outcome = self._finished_video(outcome, final_video, mission)
+                remake = await self._remake_findings(mission, final_video)
+                outcome = self._finished_video(outcome, final_video, mission, remake)
+            elif getattr(self, "remake_todo", None):
+                # The round worked on the remake; until a new render passes the check it is not done.
+                verification = dict(outcome.get("verification") or {})
+                verification.update({"verified": False,
+                                     "unmet": list(self.remake_todo) + list(verification.get("unmet") or [])})
+                outcome.update({"success": False, "finished": False, "needs_continuation": True,
+                                "verification": verification,
+                                "answer": ("**The remake is not finished.** JAI's own check of the last render "
+                                           "found:\n" + "\n".join(f"- {line}" for line in self.remake_todo)
+                                           + "\n\n" + str(outcome.get("answer") or ""))})
             return await self._held_for_render(await self._debriefed(outcome, mission))
         self.phase = "integration"
         # After the sandbox's integration engineer the lead only confirms and hands over to the Verifier.
