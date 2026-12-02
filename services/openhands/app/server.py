@@ -236,6 +236,11 @@ ENGINEERING_RULES = (
     "video, a folder of stills or a page that draws with window.render(t)); open the sheet it prints. Blender 4.5 "
     "is installed (`blender -b`) for building 3D scenes and quick low-resolution checks; its renders go through "
     "start_render, which runs them on a rented GPU. "
+    "React interfaces: build them with Astryx, Meta's design system (the `astryx` command is installed): `astryx "
+    "build` for the page-building playbook and `astryx build \"<the page>\"` for the template to start from, "
+    "`astryx search`, `astryx component <Name>`, `astryx template` and `astryx docs` for its components and rules; in "
+    "a project, `npm install @astryxdesign/core` and `astryx init`. Use its components instead of hand-made ones "
+    "unless the project already has its own design system. "
     "Evidence: a requirement is done only when a command in this conversation shows it; report failures exactly. "
     "Only Richard can approve pushing, publishing, deploying, spending money and anything outside this workspace.")
 

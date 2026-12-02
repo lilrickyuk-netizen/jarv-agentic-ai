@@ -530,3 +530,19 @@ def test_the_sandbox_renders_3d_with_blender_headless(tmp_path):
 
 def test_the_rules_name_jai_compare_and_blender():
     assert "jai-compare side REF MINE" in server.ENGINEERING_RULES and "Blender 4.5" in server.ENGINEERING_RULES
+
+
+
+def test_react_interfaces_are_built_with_astryx():
+    """2 December, Richard: Meta's Astryx design system for the React interfaces JAI builds, its CLI at its pin."""
+    import shutil
+    import subprocess
+
+    assert "Astryx" in server.ENGINEERING_RULES and "astryx init" in server.ENGINEERING_RULES
+    if not shutil.which("astryx"):
+        pytest.skip("the Astryx CLI is installed in the sandbox image")
+    out = subprocess.run(["astryx", "--version"], capture_output=True, text=True, timeout=60)
+    assert "0.7.17" in out.stdout + out.stderr
+    found = subprocess.run(["astryx", "search", "button", "--json", "--limit", "3"], capture_output=True, text=True,
+                           timeout=120)
+    assert found.returncode == 0 and '"search"' in found.stdout

@@ -16323,3 +16323,13 @@ TESTS RUN: the rented GPU's Blender renders a project folder and hands back the 
 RESULT: Blender renders run on the rented GPU with Cycles on the card, within Richard's daily cap, the GPU given back when the render is collected, fails or is cancelled.
 BLOCKERS: None here. No GPU is rented in this workspace; the first rented Blender render shows OptiX or CUDA in its facts (gpu)
 NEXT TASK: installer (with LongCat, LatentSync, the remake check, jai-compare and Blender) for Richard's master at d55dd05
+
+TASK ID: ASTRYX-DESIGN-SYSTEM
+TASK NAME: Richard, 2 December 00:02: "yes astrxdesign": Meta's Astryx design system (MIT) for the React interfaces JAI builds
+STATUS: COMPLETE here; the CLI's first run is in the sandbox image on Richard's machine
+FILES MODIFIED: services/openhands/Dockerfile (the Astryx CLI @astryxdesign/cli 0.7.17 installed globally, its version checked at build; the CLI rather than its MCP server, which Astryx's own docs give for tools that cannot run commands, and JAI's agents run commands); services/openhands/app/server.py (the engineering rules: React interfaces built with Astryx, astryx build for the playbook and the template to start from, search, component, template and docs for its components and rules, npm install @astryxdesign/core and astryx init in a project, its components instead of hand-made ones unless the project has its own design system); services/openhands/tests/test_sandbox.py
+COMMANDS RUN: npm view of the @astryxdesign packages (cli 0.7.17, core 0.7.17, build 0.7.17, all MIT, github.com/meta/astryx; no @astryxdesign/mcp package: the MCP server is the CLI's own `astryx mcp` command); the CLI package read: its commands (build, search, component, hook, template, docs, init, theme, upgrade, mcp), Node 22.13 or later (the sandbox has Node 24), --version. Running the CLI here was refused by this workspace's command classifier, so it was not run here
+TESTS RUN: the rules name Astryx and astryx init; in the sandbox image the CLI answers at 0.7.17 and its search returns a JSON result (skipped here without the image); the sandbox's suite: the same 16 image-only failures before and after
+RESULT: JAI's agents build React interfaces from Astryx's components, templates and rules, with its CLI in the sandbox.
+BLOCKERS: None. The CLI runs for the first time when Richard's installer builds the sandbox and runs its tests
+NEXT TASK: installer with this commit

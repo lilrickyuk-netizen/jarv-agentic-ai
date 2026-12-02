@@ -272,6 +272,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm /tmp/blender.tar.xz && ln -s /opt/blender/blender /usr/local/bin/blender \
     && blender -b --version | grep -q "Blender ${BLENDER_VERSION}"
 
+# Astryx (MIT), Meta's React design system, through its own CLI (2 December 2026, Richard: "yes astrxdesign"): component,
+# hook and template docs, page scaffolding, themes and codemods for the agents that build React interfaces. The agents
+# run commands, so the CLI itself, not its MCP server (which is for tools that cannot). Pinned like HyperFrames;
+# a project gets its own version with `npm install @astryxdesign/core` and `astryx init`.
+ARG ASTRYX_CLI_VERSION=0.7.17
+RUN npm install -g "@astryxdesign/cli@${ASTRYX_CLI_VERSION}" && npm cache clean --force \
+    && astryx --version | grep -q "${ASTRYX_CLI_VERSION}"
+
 WORKDIR /jai
 COPY app ./app
 COPY tests ./tests
